@@ -1,14 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem.XR;
 using UnityEngine.XR;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 
 /// <summary>
-/// Configures the active XR camera for Mixed Reality passthrough compositing
-/// and enables ARSession / ARCameraManager / ARInputManager when running on
-/// an XR device (Meta Quest standalone or PCVR Link), while keeping them
-/// disabled in macOS Editor Play Mode without a headset.
+/// Configures the active XR camera for Mixed Reality passthrough compositing,
+/// ensures head-tracking InputActions on TrackedPoseDriver are enabled,
+/// disables XRInteractionSimulator on real XR hardware, and enables AR Foundation
+/// components only when running on an XR device.
 /// </summary>
 [DisallowMultipleComponent]
 public class MixedRealityPassthroughSetup : MonoBehaviour
@@ -30,12 +32,14 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
     private void Awake()
     {
         ApplyPassthroughCameraSettings();
+        EnsureHeadTrackingEnabled();
         ConfigureARComponents();
     }
 
     private void OnEnable()
     {
         ApplyPassthroughCameraSettings();
+        EnsureHeadTrackingEnabled();
     }
 
     public void ApplyPassthroughCameraSettings()
@@ -59,6 +63,30 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
 
         if (disableFog)
             RenderSettings.fog = false;
+    }
+
+    private void EnsureHeadTrackingEnabled()
+    {
+        bool isXRDevice = Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive;
+
+        if (isXRDevice)
+        {
+            XRInteractionSimulator simulator = FindFirstObjectByType<XRInteractionSimulator>(FindObjectsInactive.Include);
+            if (simulator != null && simulator.gameObject.activeSelf)
+                simulator.gameObject.SetActive(false);
+        }
+
+        if (targetCamera == null)
+            return;
+
+        TrackedPoseDriver poseDriver = targetCamera.GetComponent<TrackedPoseDriver>();
+        if (poseDriver != null)
+        {
+            poseDriver.enabled = true;
+            poseDriver.positionInput.action?.Enable();
+            poseDriver.rotationInput.action?.Enable();
+            poseDriver.trackingStateInput.action?.Enable();
+        }
     }
 
     private void ConfigureARComponents()
