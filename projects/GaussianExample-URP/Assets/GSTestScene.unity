@@ -658,6 +658,7 @@ GameObject:
   - component: {fileID: 1745073165}
   - component: {fileID: 1745073164}
   - component: {fileID: 1745073167}
+  - component: {fileID: 1745073168}
   m_Layer: 0
   m_Name: MLSharp_Reconstruction
   m_TagString: Untagged
@@ -841,6 +842,26 @@ MonoBehaviour:
   approachSpeed: 8
   returnSpeed: 1.2
   maxActiveRange: 0
+--- !u!114 &1745073168
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1745073160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a0211ef21a1614d51b65815df6ac4a8c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MemoryHandTransformController
+  targetTransform: {fileID: 0}
+  xrOrigin: {fileID: 0}
+  pinchStartDistance: 0.032
+  pinchReleaseDistance: 0.05
+  minScale: 0.2
+  maxScale: 6
+  allowYRotation: 1
+  transformSmoothness: 14
 --- !u!1 &2027052243 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 1717954561962503725, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}

@@ -19,8 +19,8 @@ public class MemoryHandTransformController : MonoBehaviour
     [SerializeField] private Transform xrOrigin;
 
     [Header("Pinch Thresholds (Meters)")]
-    [SerializeField] private float pinchStartDistance = 0.026f;
-    [SerializeField] private float pinchReleaseDistance = 0.042f;
+    [SerializeField] private float pinchStartDistance = 0.032f;
+    [SerializeField] private float pinchReleaseDistance = 0.05f;
 
     [Header("Scale & Smoothing")]
     [SerializeField] private float minScale = 0.2f;
@@ -63,9 +63,16 @@ public class MemoryHandTransformController : MonoBehaviour
 
         if (xrOrigin == null)
         {
-            GameObject rig = GameObject.Find("XR Origin (XR Rig)");
-            if (rig != null)
-                xrOrigin = rig.transform;
+            if (Camera.main != null && Camera.main.transform.parent != null)
+            {
+                xrOrigin = Camera.main.transform.parent;
+            }
+            else
+            {
+                GameObject rig = GameObject.Find("XR Origin (XR Rig)");
+                if (rig != null)
+                    xrOrigin = rig.transform;
+            }
         }
 
         desiredPos = targetTransform.position;

@@ -63,9 +63,16 @@ public class MemoryHandInteractionController : MonoBehaviour
 
         if (xrOrigin == null)
         {
-            GameObject rig = GameObject.Find("XR Origin (XR Rig)");
-            if (rig != null)
-                xrOrigin = rig.transform;
+            if (Camera.main != null && Camera.main.transform.parent != null)
+            {
+                xrOrigin = Camera.main.transform.parent;
+            }
+            else
+            {
+                GameObject rig = GameObject.Find("XR Origin (XR Rig)");
+                if (rig != null)
+                    xrOrigin = rig.transform;
+            }
         }
 
         if (splat == null)

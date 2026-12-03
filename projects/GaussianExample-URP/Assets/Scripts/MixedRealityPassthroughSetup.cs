@@ -6,8 +6,9 @@ using UnityEngine.XR.ARSubsystems;
 
 /// <summary>
 /// Configures the active XR camera for Mixed Reality passthrough compositing
-/// and enables ARSession / ARCameraManager / ARInputManager only when their
-/// active XR subsystems are actually running (e.g. on Meta Quest).
+/// and enables ARSession / ARCameraManager / ARInputManager when running on
+/// an XR device (Meta Quest standalone or PCVR Link), while keeping them
+/// disabled in macOS Editor Play Mode without a headset.
 /// </summary>
 [DisallowMultipleComponent]
 public class MixedRealityPassthroughSetup : MonoBehaviour
@@ -62,6 +63,8 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
 
     private void ConfigureARComponents()
     {
+        bool isXRDevice = Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive;
+
         s_ActiveSessions.Clear();
         s_ActiveCameras.Clear();
         s_ActiveInputs.Clear();
@@ -80,12 +83,12 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
             arCameraManager = targetCamera.GetComponent<ARCameraManager>();
 
         if (arSession != null)
-            arSession.enabled = s_ActiveSessions.Count > 0;
+            arSession.enabled = isXRDevice || s_ActiveSessions.Count > 0;
 
         if (arCameraManager != null)
-            arCameraManager.enabled = s_ActiveCameras.Count > 0;
+            arCameraManager.enabled = isXRDevice || s_ActiveCameras.Count > 0;
 
         if (arInputManager != null)
-            arInputManager.enabled = s_ActiveInputs.Count > 0;
+            arInputManager.enabled = isXRDevice || s_ActiveInputs.Count > 0;
     }
 }
