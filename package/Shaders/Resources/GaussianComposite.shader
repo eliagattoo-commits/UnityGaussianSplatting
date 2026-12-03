@@ -34,10 +34,10 @@ ENDCG
         ZTest Always
         Cull Off
 
-        // Composite splats
+        // Composite splats (separate alpha blend preserves passthrough background alpha)
         Pass
         {
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
 CGPROGRAM
 #pragma vertex vert
 #pragma fragment frag

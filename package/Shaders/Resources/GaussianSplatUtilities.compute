@@ -51,7 +51,26 @@ float _SplatScale;
 float _SplatOpacityScale;
 uint _SHOrder;
 uint _SHOnly;
-
+// Memory materialisation parameters
+float _MemoryRevealProgress;
+float _MemoryInitialDensity;
+float _MemoryTime;
+float _MemoryStartSplatScale;
+// x = cluster size
+// y = cluster drift amount
+// z = brightness pulse intensity
+// w = pulse frequency
+float4 _MemoryParams;
+float3 _MemoryOriginLocal;
+// x = radial reveal weight (0..1)
+// y = max reveal radius
+// z = wavefront edge glow intensity
+float4 _MemoryWaveParams;
+// Hand interaction parameters (fragile floating particles)
+float4 _MemoryHand0; // xyz = local pos, w = intensity
+float4 _MemoryHand1; // xyz = local pos, w = intensity
+float4 _MemoryHandParams; // x = radius, y = push distance, z = fragmented scale
+float4 _MemoryHandWave; // x = wave freq, y = wave speed, z = wave amplitude, w = wave radius mult
 void DecomposeCovariance(float3 cov2d, out float2 v1, out float2 v2)
 {
     #if 0 // does not quite give the correct results?
@@ -112,6 +131,114 @@ void DecomposeCovariance(float3 cov2d, out float2 v1, out float2 v2)
 
     #endif
 }
+// Deterministic integer hash
+uint MemoryHash(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352d;
+    x ^= x >> 15;
+    x *= 0x846ca68b;
+    x ^= x >> 16;
+    return x;
+}
+
+// Convert hash to a float between 0 and 1
+float MemoryRandom(uint x)
+{
+    return (MemoryHash(x) & 0x00FFFFFF) / 16777215.0;
+}
+// Smooth 3D noise for continuous spatial movement
+float MemoryLatticeNoise(int3 p)
+{
+    uint h =
+        (uint)p.x * 1597334677u ^
+        (uint)p.y * 3812015801u ^
+        (uint)p.z * 2798796415u;
+
+    return MemoryRandom(h);
+}
+
+float MemoryValueNoise(float3 p)
+{
+    int3 i = (int3)floor(p);
+    float3 f = frac(p);
+
+    // Smooth interpolation
+    f = f * f * (3.0 - 2.0 * f);
+
+    float n000 = MemoryLatticeNoise(i + int3(0, 0, 0));
+    float n100 = MemoryLatticeNoise(i + int3(1, 0, 0));
+    float n010 = MemoryLatticeNoise(i + int3(0, 1, 0));
+    float n110 = MemoryLatticeNoise(i + int3(1, 1, 0));
+
+    float n001 = MemoryLatticeNoise(i + int3(0, 0, 1));
+    float n101 = MemoryLatticeNoise(i + int3(1, 0, 1));
+    float n011 = MemoryLatticeNoise(i + int3(0, 1, 1));
+    float n111 = MemoryLatticeNoise(i + int3(1, 1, 1));
+
+    float x00 = lerp(n000, n100, f.x);
+    float x10 = lerp(n010, n110, f.x);
+    float x01 = lerp(n001, n101, f.x);
+    float x11 = lerp(n011, n111, f.x);
+
+    float y0 = lerp(x00, x10, f.y);
+    float y1 = lerp(x01, x11, f.y);
+
+    return lerp(y0, y1, f.z);
+}
+
+void ApplyHandInteraction(
+    uint idx,
+    float4 handData,
+    inout float3 pos,
+    inout float scaleMult,
+    inout float opacityMult,
+    inout float glowAdd)
+{
+    float intensity = saturate(handData.w);
+    if (intensity <= 0.0001)
+        return;
+
+    float radius = max(_MemoryHandParams.x, 0.01);
+    float waveRadius = radius * max(_MemoryHandWave.w, 1.0);
+
+    float3 delta = pos - handData.xyz;
+    float dist = length(delta);
+    if (dist >= waveRadius)
+        return;
+
+    float3 dir = dist > 0.0001 ? (delta / dist) : float3(0.0, 1.0, 0.0);
+
+    // 1. Repulsion + fragile particle fragmentation near the hand
+    if (dist < radius)
+    {
+        float proximity = saturate(1.0 - dist / radius);
+        float falloff = proximity * proximity * (3.0 - 2.0 * proximity);
+
+        // Deterministic per-splat scatter so particles separate organically
+        float3 jitter = float3(
+            MemoryRandom(idx * 3u + 1u),
+            MemoryRandom(idx * 3u + 2u),
+            MemoryRandom(idx * 3u + 3u)
+        ) * 2.0 - 1.0;
+
+        float pushAmount = falloff * _MemoryHandParams.y * intensity;
+        pos += (dir + jitter * 0.4) * pushAmount;
+
+        float fragWeight = falloff * intensity;
+        scaleMult *= lerp(1.0, saturate(_MemoryHandParams.z), fragWeight);
+        opacityMult *= lerp(1.0, 0.5, fragWeight);
+    }
+
+    // 2. Subtle propagating wave through the surrounding area
+    float waveEnv = saturate(1.0 - dist / waveRadius);
+    waveEnv *= waveEnv;
+    float wavePhase = dist * _MemoryHandWave.x - _MemoryTime * _MemoryHandWave.y;
+    float wave = sin(wavePhase) * waveEnv * _MemoryHandWave.z * intensity;
+
+    pos += (dir + float3(0.0, 0.25, 0.0)) * wave;
+    glowAdd += max(0.0, wave) * 3.0;
+}
 
 [numthreads(GROUP_SIZE,1,1)]
 void CSCalcViewData (uint3 id : SV_DispatchThreadID)
@@ -119,18 +246,71 @@ void CSCalcViewData (uint3 id : SV_DispatchThreadID)
     uint idx = id.x;
     if (idx >= _SplatCount)
         return;
-
     SplatData splat = LoadSplatGeometry(idx);
     SplatViewData view = (SplatViewData)0;
-    
-    float3 centerWorldPos = mul(_MatrixObjectToWorld, float4(splat.pos,1)).xyz;
-    float4 centerClipPos = mul(_MatrixVP, float4(centerWorldPos, 1));
-    half opacityScale = _SplatOpacityScale;
-    float splatScale = _SplatScale;
 
+    bool memorySettled = (_MemoryRevealProgress >= 0.9999) && (_MemoryParams.z <= 0.00001);
+    float revealMask = 1.0;
+    float clusterPhase = 0.0;
+    float memoryScale = 1.0;
+
+    if (!memorySettled)
+    {
+        // --------------------------------------------------
+        // 1. CRISP ORGANIC PROGRESSIVE REVEAL
+        // --------------------------------------------------
+        float clusterSize = max(_MemoryParams.x, 0.001);
+        float3 clusterCoord = splat.pos / clusterSize;
+
+        float randomReveal = MemoryRandom(idx);
+        float clusterNoise = MemoryValueNoise(clusterCoord + float3(7.3, 13.1, 2.9));
+        float revealSample = lerp(randomReveal, clusterNoise, 0.45);
+
+        float initialDensity = saturate(_MemoryInitialDensity);
+        float revealWidth = 0.04;
+
+        // Keep all reveal thresholds within a range that guarantees
+        // every splat is fully visible when progress reaches 1.
+        float revealThreshold = randomReveal < initialDensity
+            ? -revealWidth
+            : ((revealSample - initialDensity) / max(1.0 - initialDensity, 0.0001)) * (1.0 - revealWidth);
+
+        revealMask = smoothstep(
+            revealThreshold,
+            revealThreshold + revealWidth,
+            _MemoryRevealProgress
+        );
+
+        if (_MemoryParams.z > 0.00001)
+        {
+            clusterPhase = MemoryValueNoise(clusterCoord + float3(31.7, 11.2, 4.9)) * 6.2831853;
+        }
+    }
+
+    // --------------------------------------------------
+    // 2. HAND PARTICLE INTERACTION (FRAGILE MEMORY)
+    // --------------------------------------------------
+    float handScaleMult = 1.0;
+    float handOpacityMult = 1.0;
+    float handGlowAdd = 0.0;
+
+    if (_MemoryHand0.w > 0.0001 || _MemoryHand1.w > 0.0001)
+    {
+        ApplyHandInteraction(idx, _MemoryHand0, splat.pos, handScaleMult, handOpacityMult, handGlowAdd);
+        ApplyHandInteraction(idx, _MemoryHand1, splat.pos, handScaleMult, handOpacityMult, handGlowAdd);
+    }
+
+    // --------------------------------------------------
+    // 3. WORLD AND CAMERA POSITIONS
+    // --------------------------------------------------
+    float3 centerWorldPos = mul(_MatrixObjectToWorld, float4(splat.pos, 1)).xyz;
+    float4 centerClipPos = mul(_MatrixVP, float4(centerWorldPos, 1));
+
+    half opacityScale = _SplatOpacityScale * handOpacityMult;
+    float splatScale = _SplatScale * memoryScale * handScaleMult;
     view.pos.x = asfloat(0x7f800000u); // culled unless a visible center is written below
     bool behindCam = centerClipPos.w <= 0;
-    if (!behindCam)
+    if (!behindCam && revealMask > 0.001)
     {
         float4 boxRot = splat.rot;
         float3 boxSize = splat.scale;
@@ -164,8 +344,22 @@ void CSCalcViewData (uint3 id : SV_DispatchThreadID)
             objViewDir = normalize(objViewDir);
 
             half4 col;
+
+            // Original Gaussian Splat colour
             col.rgb = ShadeSH(splat.sh, objViewDir, _SHOrder, _SHOnly != 0);
-            col.a = min(splat.opacity * opacityScale, 65000);
+
+            if (!memorySettled || handGlowAdd > 0.0001)
+            {
+                // Gentle cluster brightness pulse + subtle hand wave shimmer
+                float brightnessPulse = 1.0
+                    + (memorySettled ? 0.0 : _MemoryParams.z * sin(_MemoryTime * _MemoryParams.w + clusterPhase))
+                    + handGlowAdd;
+                col.rgb *= max(brightnessPulse, 0.0);
+            }
+
+            // Preserve the existing global opacity behaviour,
+            // while using revealMask to materialise individual splats.
+            col.a = min(splat.opacity * opacityScale * revealMask, 65000);
             view.color.x = (f32tof16(col.r) << 16) | f32tof16(col.g);
             view.color.y = (f32tof16(col.b) << 16) | f32tof16(col.a);
         }

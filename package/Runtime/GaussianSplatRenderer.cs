@@ -489,7 +489,35 @@ namespace GaussianSplatting.Runtime
         [Range(0.05f, 20.0f)]
         [Tooltip("Additional scaling factor for opacity")]
         public float m_OpacityScale = 1.0f;
-        [Range(0, 3)] [Tooltip("Spherical Harmonics order to use")]
+        [Header("Memory Materialisation")]
+        [Range(0f, 0.25f)]
+        public float m_MemoryInitialDensity = 0.003f;
+        [Range(1f, 8f)]
+        public float m_MemoryStartSplatScale = 4f;
+        [Range(0f, 1f)]
+        public float m_MemoryRevealProgress = 1f;
+        public float m_MemoryTime = 0f;
+
+        // x = cluster size
+        // y = unused (reserved)
+        // z = brightness pulse intensity
+        // w = pulse frequency
+        public Vector4 m_MemoryParams = new Vector4(2.5f, 0f, 0f, 1.2f);
+
+        public Vector3 m_MemoryOriginLocal = Vector3.zero;
+        // x = radial reveal weight (0..1)
+        // y = max reveal radius (meters in local space)
+        // z = wavefront edge glow intensity
+        public Vector4 m_MemoryWaveParams = new Vector4(0.55f, 4.0f, 0.35f, 0f);
+
+        [Header("Memory Hand Interaction")]
+        // xyz = local-space hand position, w = disturbance intensity (0..1)
+        public Vector4 m_MemoryHand0 = Vector4.zero;
+        public Vector4 m_MemoryHand1 = Vector4.zero;
+        // x = interaction radius, y = max push distance, z = fragmented splat scale, w = unused
+        public Vector4 m_MemoryHandParams = new Vector4(0.45f, 0.22f, 0.55f, 0f);
+        // x = wave frequency, y = wave speed, z = wave amplitude, w = wave radius multiplier
+        public Vector4 m_MemoryHandWave = new Vector4(18f, 6f, 0.025f, 2.5f);
         public int m_SHOrder = 3;
         int m_SplatCount;
         GraphicsBuffer m_GpuPosData;
@@ -511,6 +539,8 @@ namespace GaussianSplatting.Runtime
 
         internal static class Props
         {
+            public static readonly int MemoryStartSplatScale = Shader.PropertyToID("_MemoryStartSplatScale");
+            public static readonly int MemoryInitialDensity = Shader.PropertyToID("_MemoryInitialDensity");
             public static readonly int SrcBlend = Shader.PropertyToID("_SrcBlend");
             public static readonly int DstBlend = Shader.PropertyToID("_DstBlend");
             public static readonly int ZWrite = Shader.PropertyToID("_ZWrite");
@@ -545,6 +575,15 @@ namespace GaussianSplatting.Runtime
             public static readonly int VecScreenParams = Shader.PropertyToID("_VecScreenParams");
             public static readonly int VecWorldSpaceCameraPos = Shader.PropertyToID("_VecWorldSpaceCameraPos");
             public static readonly int CameraTargetTexture = Shader.PropertyToID("_CameraTargetTexture");
+            public static readonly int MemoryRevealProgress = Shader.PropertyToID("_MemoryRevealProgress");
+            public static readonly int MemoryTime = Shader.PropertyToID("_MemoryTime");
+            public static readonly int MemoryParams = Shader.PropertyToID("_MemoryParams");
+            public static readonly int MemoryOriginLocal = Shader.PropertyToID("_MemoryOriginLocal");
+            public static readonly int MemoryWaveParams = Shader.PropertyToID("_MemoryWaveParams");
+            public static readonly int MemoryHand0 = Shader.PropertyToID("_MemoryHand0");
+            public static readonly int MemoryHand1 = Shader.PropertyToID("_MemoryHand1");
+            public static readonly int MemoryHandParams = Shader.PropertyToID("_MemoryHandParams");
+            public static readonly int MemoryHandWave = Shader.PropertyToID("_MemoryHandWave");
         }
 
         public int splatCount => m_SplatCount;
@@ -700,6 +739,7 @@ namespace GaussianSplatting.Runtime
 
             GaussianSplatRenderingOptions options = GaussianSplatRenderingOptions.instance;
             ComputeShader cs = options.csUtilities;
+            cmb.SetComputeFloatParam(cs,Props.MemoryStartSplatScale,m_MemoryStartSplatScale);
             cmb.SetComputeBufferParam(cs, kKernelCalcViewData, Props.SplatViewData, view);
             cmb.SetComputeBufferParam(cs, kKernelCalcViewData, Props.SplatSortDistances, distances);
             cmb.SetComputeBufferParam(cs, kKernelCalcViewData, Props.SplatSortKeys, indices);
@@ -710,14 +750,22 @@ namespace GaussianSplatting.Runtime
             cmb.SetComputeMatrixParam(cs, Props.MatrixVP, projection * matView);
             cmb.SetComputeMatrixParam(cs, Props.MatrixObjectToWorld, matO2W);
             cmb.SetComputeMatrixParam(cs, Props.MatrixWorldToObject, matW2O);
-
             cmb.SetComputeVectorParam(cs, Props.VecScreenParams, screenPar);
             cmb.SetComputeVectorParam(cs, Props.VecWorldSpaceCameraPos, camPos);
             cmb.SetComputeFloatParam(cs, Props.SplatScale, m_SplatScale);
             cmb.SetComputeFloatParam(cs, Props.SplatOpacityScale, m_OpacityScale);
+            cmb.SetComputeFloatParam(cs, Props.MemoryInitialDensity, m_MemoryInitialDensity);
+            cmb.SetComputeFloatParam(cs, Props.MemoryRevealProgress, m_MemoryRevealProgress);
+            cmb.SetComputeFloatParam(cs, Props.MemoryTime, m_MemoryTime);
+            cmb.SetComputeVectorParam(cs, Props.MemoryParams, m_MemoryParams);
+            cmb.SetComputeVectorParam(cs, Props.MemoryOriginLocal, m_MemoryOriginLocal);
+            cmb.SetComputeVectorParam(cs, Props.MemoryWaveParams, m_MemoryWaveParams);
+            cmb.SetComputeVectorParam(cs, Props.MemoryHand0, m_MemoryHand0);
+            cmb.SetComputeVectorParam(cs, Props.MemoryHand1, m_MemoryHand1);
+            cmb.SetComputeVectorParam(cs, Props.MemoryHandParams, m_MemoryHandParams);
+            cmb.SetComputeVectorParam(cs, Props.MemoryHandWave, m_MemoryHandWave);
             cmb.SetComputeIntParam(cs, Props.SHOrder, m_SHOrder);
             cmb.SetComputeIntParam(cs, Props.SHOnly, options.m_SHOnly ? 1 : 0);
-
             cs.GetKernelThreadGroupSizes(kKernelCalcViewData, out uint gsX, out _, out _);
             cmb.DispatchCompute(cs, kKernelCalcViewData, (m_SplatCount + (int)gsX - 1)/(int)gsX, 1, 1);
         }
