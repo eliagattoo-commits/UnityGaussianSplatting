@@ -721,13 +721,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MemoryOpacityController
   splat: {fileID: 1745073161}
-  memoryOrigin: {fileID: 1695459679}
+  memoryOrigin: {fileID: 1745073162}
   viewer: {fileID: 886672161}
   revealOnStart: 1
   revealDuration: 10
   useDistanceFade: 1
-  fadeStartDistance: 1
-  fadeEndDistance: 4
+  fadeStartDistance: 4
+  fadeEndDistance: 10
   fadeSmoothness: 1.2
   revealCurve:
     serializedVersion: 2
