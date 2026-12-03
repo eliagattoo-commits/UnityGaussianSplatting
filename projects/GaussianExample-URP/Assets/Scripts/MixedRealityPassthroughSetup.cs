@@ -55,6 +55,7 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
             return;
         }
 
+        targetCamera.allowHDR = false;
         targetCamera.clearFlags = CameraClearFlags.SolidColor;
         targetCamera.backgroundColor = new Color(0f, 0f, 0f, 0f);
 
