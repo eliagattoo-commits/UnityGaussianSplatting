@@ -23,10 +23,16 @@ public class MemoryHandTransformController : MonoBehaviour
     [SerializeField] private float pinchReleaseDistance = 0.05f;
 
     [Header("Scale & Smoothing")]
-    [SerializeField] private float minScale = 0.2f;
-    [SerializeField] private float maxScale = 6.0f;
+    [SerializeField] private float minScale = 0.15f;
+    [SerializeField] private float maxScale = 12.0f;
+    [Tooltip("Higher values make 2-hand pinch zooming more responsive (1 = linear, 2 = amplified).")]
+    [SerializeField, Range(1f, 4f)] private float scaleSensitivity = 2.0f;
     [SerializeField] private bool allowYRotation = true;
     [SerializeField] private float transformSmoothness = 14f;
+
+    private Vector3 defaultPosition;
+    private Quaternion defaultRotation;
+    private Vector3 defaultScale;
 
     private static readonly List<XRHandSubsystem> s_HandSubsystems = new();
     private XRHandSubsystem handSubsystem;
@@ -78,6 +84,20 @@ public class MemoryHandTransformController : MonoBehaviour
         desiredPos = targetTransform.position;
         desiredRot = targetTransform.rotation;
         desiredScale = targetTransform.localScale;
+
+        defaultPosition = desiredPos;
+        defaultRotation = desiredRot;
+        defaultScale = desiredScale;
+    }
+
+    public void ResetTransform()
+    {
+        mode = ManipulationMode.None;
+        desiredPos = defaultPosition;
+        desiredRot = defaultRotation;
+        desiredScale = defaultScale;
+        targetTransform.SetPositionAndRotation(defaultPosition, defaultRotation);
+        targetTransform.localScale = defaultScale;
     }
 
     private void Update()
@@ -197,7 +217,8 @@ public class MemoryHandTransformController : MonoBehaviour
         float currentDistance = Mathf.Max(0.05f, Vector3.Distance(leftPos, rightPos));
 
         float rawScaleRatio = currentDistance / initialHandDistance;
-        float clampedUniformScale = Mathf.Clamp(initialTargetScale.x * rawScaleRatio, minScale, maxScale);
+        float amplifiedRatio = Mathf.Pow(Mathf.Max(0.05f, rawScaleRatio), scaleSensitivity);
+        float clampedUniformScale = Mathf.Clamp(initialTargetScale.x * amplifiedRatio, minScale, maxScale);
         float effectiveRatio = clampedUniformScale / Mathf.Max(0.0001f, initialTargetScale.x);
         desiredScale = initialTargetScale * effectiveRatio;
 
