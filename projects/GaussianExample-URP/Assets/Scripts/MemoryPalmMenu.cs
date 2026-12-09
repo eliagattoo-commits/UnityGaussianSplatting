@@ -30,10 +30,23 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private float followSmoothness = 14f;
     [SerializeField] private float fadeSpeed = 10f;
 
-    [Header("Index-Tip Poke Interaction")]
-    [SerializeField] private float hoverDepth = 0.055f;
-    [SerializeField] private float pokeDepth = 0.022f;
+    [Header("Ray Selection (Right Hand)")]
+    [SerializeField] private float maxRayDistance = 1.6f;
+    [SerializeField] private float raySmoothing = 18f;
+    [SerializeField] private float pinchStartDistance = 0.032f;
+    [SerializeField] private float pinchReleaseDistance = 0.05f;
+    [SerializeField] private Color rayColorIdle = new Color(1f, 1f, 1f, 0.35f);
+    [SerializeField] private Color rayColorHover = new Color(1f, 1f, 1f, 0.85f);
     [SerializeField] private float tapCooldown = 0.35f;
+
+    [Header("Haptic & Tactile Feedback")]
+    [SerializeField] private bool enableHaptics = true;
+    [SerializeField, Range(0f, 1f)] private float hoverHapticAmplitude = 0.12f;
+    [SerializeField] private float hoverHapticDuration = 0.015f;
+    [SerializeField, Range(0f, 1f)] private float selectHapticAmplitude = 0.38f;
+    [SerializeField] private float selectHapticDuration = 0.045f;
+    [SerializeField] private bool enableTactileClickAudio = true;
+    [SerializeField, Range(0f, 1f)] private float clickAudioVolume = 0.45f;
 
     [Header("Editor Preview (No Headset)")]
     [SerializeField] private bool previewInEditorWithoutXR = true;
@@ -81,7 +94,23 @@ public class MemoryPalmMenu : MonoBehaviour
     private bool isPinned;
     private float currentAlpha;
     private float lastTapTime;
-    private bool wasPoking;
+    private bool wasPinching;
+    private bool wasRayPinching;
+
+    // Right-hand ray & feedback
+    private LineRenderer rayLine;
+    private Material rayMat;
+    private Vector3 smoothedRayOrigin;
+    private Vector3 smoothedRayDir = Vector3.forward;
+    private bool rayInitialized;
+    private PokeButton hoveredButton;
+    private float cursorPulseAnim;
+
+    private AudioSource feedbackAudioSource;
+    private AudioClip hoverTickClip;
+    private AudioClip selectClickClip;
+
+    public bool IsInteractingWithMenu { get; private set; }
 
     // Apple / visionOS color palette
     private static readonly Color ColGlassBg = new Color(0.085f, 0.092f, 0.115f, 0.86f);
@@ -101,6 +130,20 @@ public class MemoryPalmMenu : MonoBehaviour
         libraryController?.RefreshFromStreamingAssets();
         BuildSprites();
         BuildAppleGlassUI();
+        BuildRayVisuals();
+        BuildFeedbackAudio();
+    }
+
+    private void OnDestroy()
+    {
+        if (rayLine != null)
+            Destroy(rayLine.gameObject);
+        if (rayMat != null)
+            Destroy(rayMat);
+        if (hoverTickClip != null)
+            Destroy(hoverTickClip);
+        if (selectClickClip != null)
+            Destroy(selectClickClip);
     }
 
     private void OnEnable()
@@ -137,7 +180,7 @@ public class MemoryPalmMenu : MonoBehaviour
             editorMenuVisible = !editorMenuVisible;
 
         UpdatePalmPlacement(usingEditorPreview);
-        UpdateIndexPoke(usingEditorPreview);
+        UpdateRaySelection(usingEditorPreview);
         UpdateButtonVisuals();
     }
 
@@ -673,123 +716,344 @@ public class MemoryPalmMenu : MonoBehaviour
         menuCanvas.gameObject.SetActive(currentAlpha > 0.01f || shouldShow);
     }
 
-    private void UpdateIndexPoke(bool usingEditorPreview)
+    private void UpdateRaySelection(bool usingEditorPreview)
     {
         if (usingEditorPreview)
         {
+            SetRayVisible(false, Vector3.zero, Vector3.zero, false);
             if (currentAlpha < 0.5f || Camera.main == null || Mouse.current == null)
             {
-                if (cursorImage != null)
-                    cursorImage.enabled = false;
+                HideCursorAndClearHover();
                 return;
             }
 
-            Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
-            Plane panelPlane = new Plane(rootRect.forward, rootRect.position);
-            if (!panelPlane.Raycast(ray, out float enter) || enter <= 0f)
+            Ray mouseRay = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Plane editorPlane = new Plane(rootRect.forward, rootRect.position);
+            if (!editorPlane.Raycast(mouseRay, out float enter) || enter <= 0f)
             {
-                if (cursorImage != null)
-                    cursorImage.enabled = false;
+                HideCursorAndClearHover();
                 return;
             }
 
-            Vector3 hitWorld = ray.GetPoint(enter);
+            Vector3 hitWorld = mouseRay.GetPoint(enter);
             Vector3 hitLocal = rootRect.InverseTransformPoint(hitWorld);
-            Rect paddedRect = rootRect.rect;
-            paddedRect.xMin -= 20f;
-            paddedRect.xMax += 20f;
-            paddedRect.yMin -= 20f;
-            paddedRect.yMax += 20f;
+            bool insidePanel = GetPaddedPanelRect(20f).Contains(new Vector2(hitLocal.x, hitLocal.y));
+            IsInteractingWithMenu = insidePanel;
 
-            bool insidePanel = paddedRect.Contains(new Vector2(hitLocal.x, hitLocal.y));
-            if (cursorImage != null)
-            {
-                cursorImage.enabled = insidePanel;
-                if (insidePanel)
-                    cursorTransform.localPosition = new Vector3(hitLocal.x, hitLocal.y, -2f);
-            }
-
+            UpdateCursorVisual(insidePanel, hitLocal);
             if (!insidePanel)
+            {
+                hoveredButton = null;
                 return;
+            }
 
             bool clicked = Mouse.current.leftButton.wasPressedThisFrame && (Time.time - lastTapTime >= tapCooldown);
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                PokeButton btn = buttons[i];
-                if (!btn.rect.gameObject.activeInHierarchy)
-                    continue;
-                Vector3 localInBtn = btn.rect.InverseTransformPoint(hitWorld);
-                if (btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y)))
-                {
-                    btn.pressAnim = Mathf.Max(btn.pressAnim, 0.3f);
-                    if (clicked)
-                    {
-                        btn.pressAnim = 1f;
-                        lastTapTime = Time.time;
-                        btn.onClick?.Invoke();
-                    }
-                }
-            }
+            ProcessButtonHit(hitWorld, false, clicked);
             return;
         }
 
-        if (currentAlpha < 0.5f || handSubsystem == null || !handSubsystem.running || !handSubsystem.rightHand.isTracked)
+        if (currentAlpha < 0.5f || handSubsystem == null || !handSubsystem.running)
         {
+            SetRayVisible(false, Vector3.zero, Vector3.zero, false);
+            HideCursorAndClearHover();
+            wasPinching = false;
+            rayInitialized = false;
+            return;
+        }
+
+        if (!TryGetRightHandRay(out Vector3 rawOrigin, out Vector3 rawDir, out bool pinchingNow))
+        {
+            SetRayVisible(false, Vector3.zero, Vector3.zero, false);
+            HideCursorAndClearHover();
+            wasPinching = false;
+            rayInitialized = false;
+            return;
+        }
+
+        if (!rayInitialized)
+        {
+            smoothedRayOrigin = rawOrigin;
+            smoothedRayDir = rawDir;
+            rayInitialized = true;
+        }
+        else
+        {
+            float dt = 1f - Mathf.Exp(-raySmoothing * Time.deltaTime);
+            smoothedRayOrigin = Vector3.Lerp(smoothedRayOrigin, rawOrigin, dt);
+            smoothedRayDir = Vector3.Slerp(smoothedRayDir, rawDir, dt).normalized;
+        }
+
+        Ray handRay = new Ray(smoothedRayOrigin, smoothedRayDir);
+        Plane panelPlane = new Plane(rootRect.forward, rootRect.position);
+        if (!panelPlane.Raycast(handRay, out float hitDist) || hitDist <= 0f || hitDist > maxRayDistance)
+        {
+            SetRayVisible(false, Vector3.zero, Vector3.zero, false);
+            HideCursorAndClearHover();
+            wasPinching = pinchingNow;
+            return;
+        }
+
+        Vector3 rayHitWorld = handRay.GetPoint(hitDist);
+        Vector3 rayHitLocal = rootRect.InverseTransformPoint(rayHitWorld);
+        bool inside = GetPaddedPanelRect(36f).Contains(new Vector2(rayHitLocal.x, rayHitLocal.y));
+        IsInteractingWithMenu = inside;
+
+        if (!inside)
+        {
+            SetRayVisible(false, Vector3.zero, Vector3.zero, false);
             if (cursorImage != null)
                 cursorImage.enabled = false;
-            wasPoking = false;
+            hoveredButton = null;
+            wasPinching = pinchingNow;
             return;
         }
 
-        XRHandJoint indexTip = handSubsystem.rightHand.GetJoint(XRHandJointID.IndexTip);
+        bool triggeredThisFrame = pinchingNow && !wasPinching && (Time.time - lastTapTime >= tapCooldown);
+        bool hoveringAnyButton = ProcessButtonHit(rayHitWorld, pinchingNow, triggeredThisFrame);
+
+        SetRayVisible(true, smoothedRayOrigin, rayHitWorld, hoveringAnyButton);
+        UpdateCursorVisual(true, rayHitLocal);
+
+        wasPinching = pinchingNow;
+    }
+
+    private bool TryGetRightHandRay(out Vector3 origin, out Vector3 direction, out bool isPinching)
+    {
+        MetaAimHand rightAim = MetaAimHand.right;
+        if (rightAim != null)
+        {
+            MetaAimFlags flags = (MetaAimFlags)(uint)rightAim.aimFlags.ReadValue();
+            if ((flags & MetaAimFlags.Valid) != 0)
+            {
+                origin = ToWorldPos(rightAim.devicePosition.ReadValue());
+                direction = (ToWorldRot(rightAim.deviceRotation.ReadValue()) * Vector3.forward).normalized;
+                isPinching = rightAim.indexPressed.isPressed;
+                wasRayPinching = isPinching;
+                return true;
+            }
+        }
+
+        XRHand rightHand = handSubsystem.rightHand;
+        if (!rightHand.isTracked)
+        {
+            origin = Vector3.zero;
+            direction = Vector3.forward;
+            isPinching = false;
+            wasRayPinching = false;
+            return false;
+        }
+
+        XRHandJoint indexTip = rightHand.GetJoint(XRHandJointID.IndexTip);
+        XRHandJoint indexProximal = rightHand.GetJoint(XRHandJointID.IndexProximal);
+        XRHandJoint thumbTip = rightHand.GetJoint(XRHandJointID.ThumbTip);
+        XRHandJoint palm = rightHand.GetJoint(XRHandJointID.Palm);
+
         if (!indexTip.TryGetPose(out Pose tipPose))
         {
-            if (cursorImage != null)
-                cursorImage.enabled = false;
-            wasPoking = false;
-            return;
+            origin = Vector3.zero;
+            direction = Vector3.forward;
+            isPinching = false;
+            wasRayPinching = false;
+            return false;
         }
 
         Vector3 tipWorld = ToWorldPos(tipPose.position);
-        Vector3 tipInRoot = rootRect.InverseTransformPoint(tipWorld);
-        float zDistMeters = Mathf.Abs(tipInRoot.z) * panelScale;
+        Vector3 baseWorld = tipWorld;
+        if (indexProximal.TryGetPose(out Pose proxPose))
+            baseWorld = ToWorldPos(proxPose.position);
+        else if (palm.TryGetPose(out Pose palmPose))
+            baseWorld = ToWorldPos(palmPose.position);
 
-        bool nearPanel = zDistMeters <= hoverDepth;
-        if (cursorImage != null)
+        Vector3 dir = tipWorld - baseWorld;
+        direction = dir.sqrMagnitude > 0.00001f ? dir.normalized : Camera.main.transform.forward;
+        origin = tipWorld;
+
+        if (thumbTip.TryGetPose(out Pose thumbPose))
         {
-            cursorImage.enabled = nearPanel;
-            if (nearPanel)
-            {
-                cursorTransform.localPosition = new Vector3(tipInRoot.x, tipInRoot.y, -2f);
-            }
+            float pinchDist = Vector3.Distance(ToWorldPos(thumbPose.position), tipWorld);
+            wasRayPinching = wasRayPinching
+                ? pinchDist <= pinchReleaseDistance
+                : pinchDist <= pinchStartDistance;
+        }
+        else
+        {
+            wasRayPinching = false;
         }
 
-        bool isPokingNow = zDistMeters <= pokeDepth;
-        bool triggeredThisFrame = isPokingNow && !wasPoking && (Time.time - lastTapTime >= tapCooldown);
+        isPinching = wasRayPinching;
+        return true;
+    }
 
+    private bool ProcessButtonHit(Vector3 hitWorld, bool holdingPinch, bool triggeredThisFrame)
+    {
+        PokeButton newHover = null;
         for (int i = 0; i < buttons.Count; i++)
         {
             PokeButton btn = buttons[i];
             if (!btn.rect.gameObject.activeInHierarchy)
                 continue;
-            Vector3 localInBtn = btn.rect.InverseTransformPoint(tipWorld);
-            bool insideXY = btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y));
 
-            if (nearPanel && insideXY)
+            Vector3 localInBtn = btn.rect.InverseTransformPoint(hitWorld);
+            if (btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y)))
             {
-                if (!isPokingNow)
+                newHover = btn;
+                if (!holdingPinch)
                     btn.pressAnim = Mathf.Max(btn.pressAnim, 0.3f);
 
                 if (triggeredThisFrame)
                 {
                     btn.pressAnim = 1f;
+                    cursorPulseAnim = 1f;
                     lastTapTime = Time.time;
+                    TriggerFeedback(true, hitWorld);
                     btn.onClick?.Invoke();
                 }
+                break;
             }
         }
 
-        wasPoking = isPokingNow;
+        if (newHover != null && newHover != hoveredButton)
+            TriggerFeedback(false, hitWorld);
+
+        hoveredButton = newHover;
+        return newHover != null;
+    }
+
+    private Rect GetPaddedPanelRect(float padding)
+    {
+        Rect r = rootRect.rect;
+        r.xMin -= padding;
+        r.xMax += padding;
+        r.yMin -= padding;
+        r.yMax += padding;
+        return r;
+    }
+
+    private void HideCursorAndClearHover()
+    {
+        IsInteractingWithMenu = false;
+        hoveredButton = null;
+        if (cursorImage != null)
+            cursorImage.enabled = false;
+    }
+
+    private void UpdateCursorVisual(bool visible, Vector3 hitLocal)
+    {
+        if (cursorImage == null)
+            return;
+
+        cursorImage.enabled = visible;
+        if (visible)
+        {
+            cursorTransform.localPosition = new Vector3(hitLocal.x, hitLocal.y, -2f);
+            float scale = 1f + cursorPulseAnim * 0.45f;
+            cursorTransform.localScale = Vector3.one * scale;
+        }
+        cursorPulseAnim = Mathf.MoveTowards(cursorPulseAnim, 0f, Time.deltaTime * 6f);
+    }
+
+    private void BuildRayVisuals()
+    {
+        Shader shader = Shader.Find("Sprites/Default");
+        if (shader == null)
+            shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null)
+            return;
+
+        GameObject rayGo = new GameObject("RightHandMenuRay");
+        rayLine = rayGo.AddComponent<LineRenderer>();
+        rayLine.useWorldSpace = true;
+        rayLine.positionCount = 2;
+        rayLine.startWidth = 0.0024f;
+        rayLine.endWidth = 0.0008f;
+        rayLine.numCapVertices = 4;
+        rayLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        rayLine.receiveShadows = false;
+        rayMat = new Material(shader);
+        rayMat.color = rayColorIdle;
+        rayLine.material = rayMat;
+        rayLine.enabled = false;
+    }
+
+    private void SetRayVisible(bool visible, Vector3 start, Vector3 end, bool hoveringButton)
+    {
+        if (rayLine == null)
+            return;
+
+        rayLine.enabled = visible;
+        if (!visible)
+            return;
+
+        rayLine.SetPosition(0, start);
+        rayLine.SetPosition(1, end);
+        if (rayMat != null)
+            rayMat.color = hoveringButton ? rayColorHover : rayColorIdle;
+    }
+
+    private void BuildFeedbackAudio()
+    {
+        GameObject audioGo = new GameObject("MenuTactileAudio");
+        audioGo.transform.SetParent(transform, false);
+        feedbackAudioSource = audioGo.AddComponent<AudioSource>();
+        feedbackAudioSource.playOnAwake = false;
+        feedbackAudioSource.spatialBlend = 0.85f;
+
+        hoverTickClip = CreateTactileClip("MenuHoverTick", 0.014f, 1400f, 0f, 180f);
+        selectClickClip = CreateTactileClip("MenuSelectClick", 0.024f, 920f, 1840f, 140f);
+    }
+
+    private static AudioClip CreateTactileClip(string name, float durationSec, float freqA, float freqB, float decay)
+    {
+        const int sampleRate = 44100;
+        int sampleCount = Mathf.Max(1, Mathf.RoundToInt(durationSec * sampleRate));
+        float[] samples = new float[sampleCount];
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = i / (float)sampleRate;
+            float env = Mathf.Exp(-decay * t);
+            float wave = Mathf.Sin(2f * Mathf.PI * freqA * t);
+            if (freqB > 0f)
+                wave = wave * 0.72f + Mathf.Sin(2f * Mathf.PI * freqB * t) * 0.28f;
+            samples[i] = wave * env * 0.6f;
+        }
+
+        AudioClip clip = AudioClip.Create(name, sampleCount, 1, sampleRate, false);
+        clip.SetData(samples, 0);
+        return clip;
+    }
+
+    private void TriggerFeedback(bool isSelection, Vector3 worldPos)
+    {
+        if (enableHaptics)
+        {
+            float amp = isSelection ? selectHapticAmplitude : hoverHapticAmplitude;
+            float dur = isSelection ? selectHapticDuration : hoverHapticDuration;
+            SendXRImpulse(UnityEngine.XR.XRNode.RightHand, amp, dur);
+            if (isSelection)
+                SendXRImpulse(UnityEngine.XR.XRNode.LeftHand, amp * 0.55f, dur);
+        }
+
+        if (enableTactileClickAudio && feedbackAudioSource != null)
+        {
+            AudioClip clip = isSelection ? selectClickClip : hoverTickClip;
+            if (clip != null)
+            {
+                feedbackAudioSource.transform.position = worldPos;
+                feedbackAudioSource.PlayOneShot(clip, clickAudioVolume * (isSelection ? 1f : 0.45f));
+            }
+        }
+    }
+
+    private static void SendXRImpulse(UnityEngine.XR.XRNode node, float amplitude, float duration)
+    {
+        UnityEngine.XR.InputDevice device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
+        if (device.isValid &&
+            device.TryGetHapticCapabilities(out UnityEngine.XR.HapticCapabilities caps) &&
+            caps.supportsImpulse)
+        {
+            device.SendHapticImpulse(0u, Mathf.Clamp01(amplitude), Mathf.Max(0.005f, duration));
+        }
     }
 
     private void UpdateButtonVisuals()

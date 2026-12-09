@@ -36,6 +36,9 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
     [SerializeField] private ARCameraManager arCameraManager;
     [SerializeField] private ARInputManager arInputManager;
 
+    [Header("Passthrough Hand Silhouette")]
+    [SerializeField] private bool autoCreateHandSilhouette = true;
+
     private static readonly List<XRSessionSubsystem> s_ActiveSessions = new();
     private static readonly List<XRCameraSubsystem> s_ActiveCameras = new();
     private static readonly List<XRInputSubsystem> s_ActiveInputs = new();
@@ -55,6 +58,9 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
         ApplyPassthroughCameraSettings();
         EnsureHeadTrackingEnabled();
         ConfigureARComponents();
+
+        if (autoCreateHandSilhouette && FindFirstObjectByType<MemoryHandSilhouette>(FindObjectsInactive.Include) == null)
+            gameObject.AddComponent<MemoryHandSilhouette>();
     }
 
     private void OnEnable()
