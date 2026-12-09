@@ -18,9 +18,9 @@ public class MemoryHandSilhouette : MonoBehaviour
     [SerializeField] private float fadeSpeed = 10f;
 
     [Header("Visual Style")]
-    [SerializeField] private Color rimColor = new Color(1f, 1f, 1f, 0.85f);
-    [SerializeField] private Color fillColor = new Color(0.85f, 0.90f, 1f, 0.08f);
-    [SerializeField, Range(0.5f, 6f)] private float rimPower = 2.4f;
+    [SerializeField] private Color rimColor = new Color(1f, 1f, 1f, 0.96f);
+    [SerializeField] private Color fillColor = new Color(0.02f, 0.02f, 0.03f, 0.78f);
+    [SerializeField, Range(0.5f, 6f)] private float rimPower = 2.6f;
     [SerializeField] private float jointScaleMultiplier = 1.0f;
 
     private struct BoneSegment

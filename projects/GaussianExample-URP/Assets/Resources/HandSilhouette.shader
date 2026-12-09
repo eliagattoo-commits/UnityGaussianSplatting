@@ -2,9 +2,10 @@ Shader "GlimpseOfAMemory/HandSilhouette"
 {
     Properties
     {
-        _RimColor ("Rim Color", Color) = (1, 1, 1, 0.85)
-        _FillColor ("Fill Color", Color) = (0.85, 0.90, 1.0, 0.08)
-        _RimPower ("Rim Power", Range(0.5, 6.0)) = 2.4
+        _RimColor ("Border Color", Color) = (1, 1, 1, 0.96)
+        _FillColor ("Fill Color", Color) = (0.02, 0.02, 0.03, 0.78)
+        _RimPower ("Border Falloff", Range(0.5, 6.0)) = 2.6
+        _BorderSharpness ("Border Threshold", Range(0.05, 0.95)) = 0.42
         _Opacity ("Opacity", Range(0, 1)) = 1.0
     }
 
@@ -59,7 +60,7 @@ Shader "GlimpseOfAMemory/HandSilhouette"
             ENDHLSL
         }
 
-        // Pass 2: Clean Fresnel rim + subtle frosted fill rendered only on the visible outer shell.
+        // Pass 2: Meta Quest Pro style minimal black silhouette with crisp white outer border.
         Pass
         {
             Name "SilhouetteForward"
@@ -93,6 +94,7 @@ Shader "GlimpseOfAMemory/HandSilhouette"
                 half4 _RimColor;
                 half4 _FillColor;
                 half _RimPower;
+                half _BorderSharpness;
                 half _Opacity;
             CBUFFER_END
 
@@ -115,9 +117,10 @@ Shader "GlimpseOfAMemory/HandSilhouette"
                 float3 normalWS = normalize(input.normalWS);
                 float3 viewDirWS = normalize(GetWorldSpaceViewDir(input.positionWS));
                 float fresnel = pow(saturate(1.0 - saturate(dot(normalWS, viewDirWS))), _RimPower);
+                float border = smoothstep(_BorderSharpness - 0.12, _BorderSharpness + 0.12, fresnel);
 
-                half3 color = lerp(_FillColor.rgb, _RimColor.rgb, fresnel);
-                half alpha = lerp(_FillColor.a, _RimColor.a, fresnel) * _Opacity;
+                half3 color = lerp(_FillColor.rgb, _RimColor.rgb, border);
+                half alpha = lerp(_FillColor.a, _RimColor.a, border) * _Opacity;
                 return half4(color, alpha);
             }
             ENDHLSL

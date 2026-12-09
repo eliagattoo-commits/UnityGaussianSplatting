@@ -35,6 +35,7 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private float raySmoothing = 18f;
     [SerializeField] private float pinchStartDistance = 0.032f;
     [SerializeField] private float pinchReleaseDistance = 0.05f;
+    [SerializeField] private bool showRayBeam = false;
     [SerializeField] private Color rayColorIdle = new Color(1f, 1f, 1f, 0.35f);
     [SerializeField] private Color rayColorHover = new Color(1f, 1f, 1f, 0.85f);
     [SerializeField] private float tapCooldown = 0.35f;
@@ -91,6 +92,7 @@ public class MemoryPalmMenu : MonoBehaviour
     private Sprite roundedPanelSprite;
     private Sprite roundedOutlineSprite;
     private Sprite roundedPillSprite;
+    private Sprite circlePointerSprite;
     private bool isPinned;
     private float currentAlpha;
     private float lastTapTime;
@@ -213,6 +215,7 @@ public class MemoryPalmMenu : MonoBehaviour
         roundedPanelSprite = CreateRoundedRectSprite(128, 28, false, 0f);
         roundedOutlineSprite = CreateRoundedRectSprite(128, 28, true, 2f);
         roundedPillSprite = CreateRoundedRectSprite(96, 20, false, 0f);
+        circlePointerSprite = CreateCircleSprite(64);
     }
 
     private void BuildAppleGlassUI()
@@ -245,6 +248,8 @@ public class MemoryPalmMenu : MonoBehaviour
 
         // Subtle specular border
         GameObject borderGo = CreateUIObject("GlassBorder", rootRect);
+        LayoutElement borderLe = borderGo.AddComponent<LayoutElement>();
+        borderLe.ignoreLayout = true;
         RectTransform borderRect = borderGo.GetComponent<RectTransform>();
         StretchFull(borderRect);
         Image borderImg = borderGo.AddComponent<Image>();
@@ -274,16 +279,24 @@ public class MemoryPalmMenu : MonoBehaviour
         // Quick actions footer
         BuildFooterActions(rootRect);
 
-        // Right-hand fingertip cursor
-        GameObject cursorGo = new GameObject("IndexPokeCursor");
+        // Right-hand ray pointer dot (ignoreLayout prevents VerticalLayoutGroup from stretching it horizontally)
+        GameObject cursorGo = new GameObject("RayPointerDot");
         cursorGo.transform.SetParent(rootRect, false);
+        LayoutElement cursorLe = cursorGo.AddComponent<LayoutElement>();
+        cursorLe.ignoreLayout = true;
         RectTransform cursorRect = cursorGo.AddComponent<RectTransform>();
-        cursorRect.sizeDelta = new Vector2(18f, 18f);
+        cursorRect.anchorMin = new Vector2(0.5f, 0.5f);
+        cursorRect.anchorMax = new Vector2(0.5f, 0.5f);
+        cursorRect.pivot = new Vector2(0.5f, 0.5f);
+        cursorRect.sizeDelta = new Vector2(14f, 14f);
         cursorImage = cursorGo.AddComponent<Image>();
-        cursorImage.sprite = roundedPillSprite;
-        cursorImage.color = new Color(1f, 1f, 1f, 0.9f);
+        cursorImage.sprite = circlePointerSprite;
+        cursorImage.type = Image.Type.Simple;
+        cursorImage.preserveAspect = true;
+        cursorImage.color = new Color(1f, 1f, 1f, 0.95f);
         cursorImage.enabled = false;
         cursorTransform = cursorGo.transform;
+        cursorTransform.SetAsLastSibling();
     }
 
     private void BuildHeader(RectTransform parent)
@@ -980,8 +993,9 @@ public class MemoryPalmMenu : MonoBehaviour
         if (rayLine == null)
             return;
 
-        rayLine.enabled = visible;
-        if (!visible)
+        bool shouldShow = visible && showRayBeam;
+        rayLine.enabled = shouldShow;
+        if (!shouldShow)
             return;
 
         rayLine.SetPosition(0, start);
@@ -1144,5 +1158,30 @@ public class MemoryPalmMenu : MonoBehaviour
         tex.Apply();
         Vector4 border = new Vector4(radius, radius, radius, radius);
         return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+    }
+
+    private static Sprite CreateCircleSprite(int size)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        Color[] pixels = new Color[size * size];
+
+        float center = (size - 1) * 0.5f;
+        float radius = center - 1.5f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - center;
+                float dy = y - center;
+                float dist = Mathf.Sqrt(dx * dx + dy * dy) - radius;
+                float alpha = Mathf.Clamp01(0.5f - dist);
+                pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+            }
+        }
+
+        tex.SetPixels(pixels);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 }
