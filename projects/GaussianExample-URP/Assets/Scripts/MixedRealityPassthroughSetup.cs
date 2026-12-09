@@ -39,6 +39,9 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
     [Header("Passthrough Hand Silhouette")]
     [SerializeField] private bool autoCreateHandSilhouette = true;
 
+    [Header("Photobook Photo Recognition")]
+    [SerializeField] private bool autoCreatePhotobookRecognizer = true;
+
     private static readonly List<XRSessionSubsystem> s_ActiveSessions = new();
     private static readonly List<XRCameraSubsystem> s_ActiveCameras = new();
     private static readonly List<XRInputSubsystem> s_ActiveInputs = new();
@@ -61,6 +64,9 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
 
         if (autoCreateHandSilhouette && FindFirstObjectByType<MemoryHandSilhouette>(FindObjectsInactive.Include) == null)
             gameObject.AddComponent<MemoryHandSilhouette>();
+
+        if (autoCreatePhotobookRecognizer && FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include) == null)
+            gameObject.AddComponent<PhotobookPhotoRecognizer>();
     }
 
     private void OnEnable()

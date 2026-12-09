@@ -781,7 +781,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PhotoMemoryAnchor
   referenceImageName: Photo_01
-  activateOnStart: 1
+  activateOnStart: 0
   splatRenderer: {fileID: 0}
   opacityController: {fileID: 0}
   materialisationController: {fileID: 0}
@@ -902,22 +902,32 @@ MonoBehaviour:
   memories:
   - displayName: 24A 02281
     sourcePath: 24A_02281.ply
-  - displayName: 3 01489
-    sourcePath: __3_01489.ply
-  - displayName: IMG 3285
-    sourcePath: IMG_3285.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
   - displayName: IMG 3885
     sourcePath: IMG_3885.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
   - displayName: IMG 4537
     sourcePath: IMG_4537.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
   - displayName: IMG 4657
     sourcePath: IMG_4657.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
   - displayName: IMG 5039
     sourcePath: IMG_5039.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
   - displayName: IMG 5972
     sourcePath: IMG_5972.ply
-  - displayName: IMG 6512
-    sourcePath: IMG_6512.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
+  - displayName: 3 01489
+    sourcePath: __3_01489.ply
+    referenceImagePath: 
+    physicalWidthMeters: 0.18
 --- !u!1 &1900000001
 GameObject:
   m_ObjectHideFlags: 0

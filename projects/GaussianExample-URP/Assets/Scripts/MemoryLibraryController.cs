@@ -17,6 +17,10 @@ public class MemoryLibraryController : MonoBehaviour
     {
         public string displayName;
         public string sourcePath;
+        [Tooltip("Relative path inside StreamingAssets to the printed photo (.jpg/.jpeg/.png) that triggers this memory.")]
+        public string referenceImagePath;
+        [Tooltip("Approximate physical width of the printed photo in meters (used for 3D placement and border framing).")]
+        public float physicalWidthMeters;
     }
 
     [Header("References")]
@@ -34,6 +38,7 @@ public class MemoryLibraryController : MonoBehaviour
 
     public IReadOnlyList<MemoryEntry> Memories => memories;
     public int ActiveIndex { get; private set; } = -1;
+    public bool IsMemoryVisible => splat != null && splat.enabled && ActiveIndex >= 0;
 
     public event Action<int> OnMemoryChanged;
     public event Action OnLibraryUpdated;
@@ -73,11 +78,28 @@ public class MemoryLibraryController : MonoBehaviour
         string streamingPath = Application.streamingAssetsPath;
         if (!string.IsNullOrEmpty(streamingPath) && Directory.Exists(streamingPath))
         {
-            Dictionary<string, string> existingNames = new(StringComparer.Ordinal);
+            Dictionary<string, MemoryEntry> existingEntries = new(StringComparer.Ordinal);
             for (int i = 0; i < memories.Count; i++)
             {
-                if (!string.IsNullOrEmpty(memories[i].sourcePath) && !string.IsNullOrWhiteSpace(memories[i].displayName))
-                    existingNames[memories[i].sourcePath] = memories[i].displayName;
+                if (!string.IsNullOrEmpty(memories[i].sourcePath))
+                    existingEntries[memories[i].sourcePath] = memories[i];
+            }
+
+            Dictionary<string, string> imagesByBaseName = new(StringComparer.OrdinalIgnoreCase);
+            string[] allFiles = Directory.GetFiles(streamingPath, "*.*", SearchOption.AllDirectories);
+            Array.Sort(allFiles, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < allFiles.Length; i++)
+            {
+                string ext = Path.GetExtension(allFiles[i]);
+                if (!string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string baseName = Path.GetFileNameWithoutExtension(allFiles[i]);
+                string relImagePath = Path.GetRelativePath(streamingPath, allFiles[i]).Replace('\\', '/');
+                if (!imagesByBaseName.ContainsKey(baseName))
+                    imagesByBaseName[baseName] = relImagePath;
             }
 
             string[] plyFiles = Directory.GetFiles(streamingPath, "*.ply", SearchOption.AllDirectories);
@@ -87,14 +109,33 @@ public class MemoryLibraryController : MonoBehaviour
             for (int i = 0; i < plyFiles.Length; i++)
             {
                 string relPath = Path.GetRelativePath(streamingPath, plyFiles[i]).Replace('\\', '/');
-                string displayName = existingNames.TryGetValue(relPath, out string customName)
-                    ? customName
-                    : FormatDisplayName(Path.GetFileNameWithoutExtension(plyFiles[i]));
+                string baseName = Path.GetFileNameWithoutExtension(plyFiles[i]);
+                bool hadExisting = existingEntries.TryGetValue(relPath, out MemoryEntry prev);
+
+                string displayName = hadExisting && !string.IsNullOrWhiteSpace(prev.displayName)
+                    ? prev.displayName
+                    : FormatDisplayName(baseName);
+
+                string refImage = string.Empty;
+                if (hadExisting && !string.IsNullOrWhiteSpace(prev.referenceImagePath))
+                {
+                    string prevFull = Path.Combine(streamingPath, prev.referenceImagePath);
+                    if (File.Exists(prevFull))
+                        refImage = prev.referenceImagePath;
+                }
+                if (string.IsNullOrEmpty(refImage) && imagesByBaseName.TryGetValue(baseName, out string matchedImage))
+                    refImage = matchedImage;
+
+                float physicalWidth = hadExisting && prev.physicalWidthMeters > 0.01f
+                    ? prev.physicalWidthMeters
+                    : 0.18f;
 
                 memories.Add(new MemoryEntry
                 {
                     displayName = displayName,
-                    sourcePath = relPath
+                    sourcePath = relPath,
+                    referenceImagePath = refImage,
+                    physicalWidthMeters = physicalWidth
                 });
             }
         }
@@ -105,24 +146,45 @@ public class MemoryLibraryController : MonoBehaviour
 
     public void SelectMemory(int index)
     {
+        SelectMemoryInternal(index, false, Vector3.zero, Quaternion.identity);
+    }
+
+    /// <summary>
+    /// Opens the selected memory and places its splat at the requested world pose
+    /// (used when opening a memory directly from a recognized printed photograph).
+    /// </summary>
+    public void SelectMemoryAtPose(int index, Vector3 worldPosition, Quaternion worldRotation)
+    {
+        SelectMemoryInternal(index, true, worldPosition, worldRotation);
+    }
+
+    private void SelectMemoryInternal(int index, bool applyPose, Vector3 worldPosition, Quaternion worldRotation)
+    {
         if (splat == null || memories == null || index < 0 || index >= memories.Count)
             return;
 
         MemoryEntry entry = memories[index];
+        bool wasDisabled = !splat.enabled;
+
         ActiveIndex = index;
         OnMemoryChanged?.Invoke(index);
 
         if (transitionCoroutine != null)
             StopCoroutine(transitionCoroutine);
 
-        transitionCoroutine = StartCoroutine(TransitionToMemoryCoroutine(entry));
+        transitionCoroutine = StartCoroutine(TransitionToMemoryCoroutine(entry, wasDisabled, applyPose, worldPosition, worldRotation));
     }
 
-    private IEnumerator TransitionToMemoryCoroutine(MemoryEntry entry)
+    private IEnumerator TransitionToMemoryCoroutine(
+        MemoryEntry entry,
+        bool wasDisabled,
+        bool applyPose,
+        Vector3 worldPosition,
+        Quaternion worldRotation)
     {
         bool needsReload = !string.Equals(splat.m_SourcePath, entry.sourcePath, StringComparison.Ordinal);
 
-        if (needsReload && splat.HasValidRenderSetup && dissolveOutDuration > 0.01f)
+        if (!wasDisabled && needsReload && splat.HasValidRenderSetup && dissolveOutDuration > 0.01f)
         {
             float startReveal = opacityController != null ? opacityController.RevealProgress : 1f;
             float elapsed = 0f;
@@ -138,6 +200,12 @@ public class MemoryLibraryController : MonoBehaviour
                 yield return null;
             }
         }
+
+        if (applyPose)
+            splat.transform.SetPositionAndRotation(worldPosition, worldRotation);
+
+        if (wasDisabled)
+            splat.enabled = true;
 
         if (needsReload)
         {

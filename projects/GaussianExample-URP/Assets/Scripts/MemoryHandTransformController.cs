@@ -18,6 +18,7 @@ public class MemoryHandTransformController : MonoBehaviour
     [Tooltip("XR Origin transform used to convert XRHandSubsystem local poses to world space.")]
     [SerializeField] private Transform xrOrigin;
     [SerializeField] private MemoryPalmMenu palmMenu;
+    [SerializeField] private PhotobookPhotoRecognizer photobookRecognizer;
 
     [Header("Pinch Thresholds (Meters)")]
     [SerializeField] private float pinchStartDistance = 0.032f;
@@ -155,7 +156,11 @@ public class MemoryHandTransformController : MonoBehaviour
         bool leftValid = TryGetPinchState(handSubsystem.leftHand, ref leftPinching, out Vector3 leftPos);
         bool rightValid = TryGetPinchState(handSubsystem.rightHand, ref rightPinching, out Vector3 rightPos);
 
-        bool menuBusy = palmMenu != null && palmMenu.IsInteractingWithMenu;
+        if (photobookRecognizer == null)
+            photobookRecognizer = FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include);
+
+        bool menuBusy = (palmMenu != null && palmMenu.IsInteractingWithMenu) ||
+                        (photobookRecognizer != null && photobookRecognizer.IsInteractingWithPhoto);
         bool leftActive = !menuBusy && leftValid && leftPinching;
         bool rightActive = !menuBusy && rightValid && rightPinching;
 
