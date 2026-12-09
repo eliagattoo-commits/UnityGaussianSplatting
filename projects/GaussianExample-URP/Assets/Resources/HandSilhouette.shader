@@ -2,11 +2,14 @@ Shader "GlimpseOfAMemory/HandSilhouette"
 {
     Properties
     {
-        _RimColor ("Border Color", Color) = (1, 1, 1, 0.96)
-        _FillColor ("Fill Color", Color) = (0.02, 0.02, 0.03, 0.78)
-        _RimPower ("Border Falloff", Range(0.5, 6.0)) = 2.6
-        _BorderSharpness ("Border Threshold", Range(0.05, 0.95)) = 0.42
+        _RimColor ("Border Color", Color) = (0.88, 0.88, 0.90, 0.85)
+        _FillColor ("Fill Color", Color) = (0.08, 0.08, 0.09, 0.62)
+        _RimPower ("Border Falloff", Range(0.5, 8.0)) = 3.2
         _Opacity ("Opacity", Range(0, 1)) = 1.0
+        _WristPosWS ("Wrist World Pos", Vector) = (0, 0, 0, 0)
+        _WristDirWS ("Wrist To Palm Dir", Vector) = (0, 0, 1, 0)
+        _WristFadeStart ("Wrist Fade Start", Float) = -0.015
+        _WristFadeEnd ("Wrist Fade End", Float) = 0.065
     }
 
     SubShader
@@ -18,7 +21,7 @@ Shader "GlimpseOfAMemory/HandSilhouette"
             "Queue" = "Transparent+50"
         }
 
-        // Pass 1: Depth prepass writes outer shell depth so overlapping hand joints have zero internal seams.
+        // Pass 1: Depth prepass writes outer shell depth so overlapping hand fingers/palm have zero double-alpha seams.
         Pass
         {
             Name "DepthPrepass"
@@ -60,7 +63,7 @@ Shader "GlimpseOfAMemory/HandSilhouette"
             ENDHLSL
         }
 
-        // Pass 2: Meta Quest Pro style minimal black silhouette with crisp white outer border.
+        // Pass 2: Meta Quest style translucent charcoal fill, soft light rim, and smooth wrist fade.
         Pass
         {
             Name "SilhouetteForward"
@@ -94,8 +97,11 @@ Shader "GlimpseOfAMemory/HandSilhouette"
                 half4 _RimColor;
                 half4 _FillColor;
                 half _RimPower;
-                half _BorderSharpness;
                 half _Opacity;
+                float4 _WristPosWS;
+                float4 _WristDirWS;
+                float _WristFadeStart;
+                float _WristFadeEnd;
             CBUFFER_END
 
             Varyings vert(Attributes input)
@@ -117,10 +123,13 @@ Shader "GlimpseOfAMemory/HandSilhouette"
                 float3 normalWS = normalize(input.normalWS);
                 float3 viewDirWS = normalize(GetWorldSpaceViewDir(input.positionWS));
                 float fresnel = pow(saturate(1.0 - saturate(dot(normalWS, viewDirWS))), _RimPower);
-                float border = smoothstep(_BorderSharpness - 0.12, _BorderSharpness + 0.12, fresnel);
+                float rim = smoothstep(0.18, 0.85, fresnel);
 
-                half3 color = lerp(_FillColor.rgb, _RimColor.rgb, border);
-                half alpha = lerp(_FillColor.a, _RimColor.a, border) * _Opacity;
+                float wristProj = dot(input.positionWS - _WristPosWS.xyz, _WristDirWS.xyz);
+                float wristFade = lerp(1.0, smoothstep(_WristFadeStart, _WristFadeEnd, wristProj), saturate(_WristDirWS.w));
+
+                half3 color = lerp(_FillColor.rgb, _RimColor.rgb, rim);
+                half alpha = lerp(_FillColor.a, _RimColor.a, rim) * _Opacity * wristFade;
                 return half4(color, alpha);
             }
             ENDHLSL

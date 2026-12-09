@@ -3,9 +3,9 @@ using UnityEngine;
 using UnityEngine.XR.Hands;
 
 /// <summary>
-/// Renders a clean 2-pass Fresnel articulated hand silhouette in Passthrough Mixed Reality
-/// using XRHandSubsystem joints, smoothly fading out when switching to Black Box mode
-/// or when hands lose tracking.
+/// Instantiates the anatomical XR Hands skinned 3D meshes and renders them with
+/// the Meta Quest style translucent charcoal silhouette, soft light rim, and
+/// smooth wrist fade during Passthrough Mixed Reality.
 /// </summary>
 public class MemoryHandSilhouette : MonoBehaviour
 {
@@ -17,95 +17,56 @@ public class MemoryHandSilhouette : MonoBehaviour
     [SerializeField] private bool onlyInPassthrough = true;
     [SerializeField] private float fadeSpeed = 10f;
 
-    [Header("Visual Style")]
-    [SerializeField] private Color rimColor = new Color(1f, 1f, 1f, 0.96f);
-    [SerializeField] private Color fillColor = new Color(0.02f, 0.02f, 0.03f, 0.78f);
-    [SerializeField, Range(0.5f, 6f)] private float rimPower = 2.6f;
-    [SerializeField] private float jointScaleMultiplier = 1.0f;
+    [Header("Visual Style (Meta Quest Silhouette)")]
+    [SerializeField] private Color rimColor = new Color(0.88f, 0.88f, 0.90f, 0.85f);
+    [SerializeField] private Color fillColor = new Color(0.08f, 0.08f, 0.09f, 0.62f);
+    [SerializeField, Range(0.5f, 8f)] private float rimPower = 3.2f;
 
-    private struct BoneSegment
-    {
-        public XRHandJointID from;
-        public XRHandJointID to;
-        public float fallbackRadius;
-    }
+    [Header("Wrist Fade (Meters from Wrist Joint)")]
+    [SerializeField] private float wristFadeStart = -0.015f;
+    [SerializeField] private float wristFadeEnd = 0.065f;
 
-    private sealed class HandVisualRig
+    private sealed class HandMeshInstance
     {
         public GameObject root;
-        public Transform palmTransform;
-        public readonly List<Transform> boneTransforms = new();
-        public readonly List<Transform> jointTransforms = new();
+        public SkinnedMeshRenderer[] renderers;
+        public Material material;
         public float currentAlpha;
     }
-
-    private static readonly BoneSegment[] s_Bones =
-    {
-        // Thumb
-        new BoneSegment { from = XRHandJointID.Wrist, to = XRHandJointID.ThumbMetacarpal, fallbackRadius = 0.015f },
-        new BoneSegment { from = XRHandJointID.ThumbMetacarpal, to = XRHandJointID.ThumbProximal, fallbackRadius = 0.012f },
-        new BoneSegment { from = XRHandJointID.ThumbProximal, to = XRHandJointID.ThumbDistal, fallbackRadius = 0.010f },
-        new BoneSegment { from = XRHandJointID.ThumbDistal, to = XRHandJointID.ThumbTip, fallbackRadius = 0.0085f },
-
-        // Index
-        new BoneSegment { from = XRHandJointID.Wrist, to = XRHandJointID.IndexMetacarpal, fallbackRadius = 0.013f },
-        new BoneSegment { from = XRHandJointID.IndexMetacarpal, to = XRHandJointID.IndexProximal, fallbackRadius = 0.0105f },
-        new BoneSegment { from = XRHandJointID.IndexProximal, to = XRHandJointID.IndexIntermediate, fallbackRadius = 0.009f },
-        new BoneSegment { from = XRHandJointID.IndexIntermediate, to = XRHandJointID.IndexDistal, fallbackRadius = 0.008f },
-        new BoneSegment { from = XRHandJointID.IndexDistal, to = XRHandJointID.IndexTip, fallbackRadius = 0.007f },
-
-        // Middle
-        new BoneSegment { from = XRHandJointID.Wrist, to = XRHandJointID.MiddleMetacarpal, fallbackRadius = 0.013f },
-        new BoneSegment { from = XRHandJointID.MiddleMetacarpal, to = XRHandJointID.MiddleProximal, fallbackRadius = 0.0105f },
-        new BoneSegment { from = XRHandJointID.MiddleProximal, to = XRHandJointID.MiddleIntermediate, fallbackRadius = 0.009f },
-        new BoneSegment { from = XRHandJointID.MiddleIntermediate, to = XRHandJointID.MiddleDistal, fallbackRadius = 0.008f },
-        new BoneSegment { from = XRHandJointID.MiddleDistal, to = XRHandJointID.MiddleTip, fallbackRadius = 0.007f },
-
-        // Ring
-        new BoneSegment { from = XRHandJointID.Wrist, to = XRHandJointID.RingMetacarpal, fallbackRadius = 0.0125f },
-        new BoneSegment { from = XRHandJointID.RingMetacarpal, to = XRHandJointID.RingProximal, fallbackRadius = 0.010f },
-        new BoneSegment { from = XRHandJointID.RingProximal, to = XRHandJointID.RingIntermediate, fallbackRadius = 0.0085f },
-        new BoneSegment { from = XRHandJointID.RingIntermediate, to = XRHandJointID.RingDistal, fallbackRadius = 0.0075f },
-        new BoneSegment { from = XRHandJointID.RingDistal, to = XRHandJointID.RingTip, fallbackRadius = 0.0065f },
-
-        // Little
-        new BoneSegment { from = XRHandJointID.Wrist, to = XRHandJointID.LittleMetacarpal, fallbackRadius = 0.012f },
-        new BoneSegment { from = XRHandJointID.LittleMetacarpal, to = XRHandJointID.LittleProximal, fallbackRadius = 0.0095f },
-        new BoneSegment { from = XRHandJointID.LittleProximal, to = XRHandJointID.LittleIntermediate, fallbackRadius = 0.008f },
-        new BoneSegment { from = XRHandJointID.LittleIntermediate, to = XRHandJointID.LittleDistal, fallbackRadius = 0.007f },
-        new BoneSegment { from = XRHandJointID.LittleDistal, to = XRHandJointID.LittleTip, fallbackRadius = 0.006f }
-    };
-
-    private static readonly XRHandJointID[] s_TrackedJoints =
-    {
-        XRHandJointID.Wrist,
-        XRHandJointID.ThumbMetacarpal, XRHandJointID.ThumbProximal, XRHandJointID.ThumbDistal, XRHandJointID.ThumbTip,
-        XRHandJointID.IndexProximal, XRHandJointID.IndexIntermediate, XRHandJointID.IndexDistal, XRHandJointID.IndexTip,
-        XRHandJointID.MiddleProximal, XRHandJointID.MiddleIntermediate, XRHandJointID.MiddleDistal, XRHandJointID.MiddleTip,
-        XRHandJointID.RingProximal, XRHandJointID.RingIntermediate, XRHandJointID.RingDistal, XRHandJointID.RingTip,
-        XRHandJointID.LittleProximal, XRHandJointID.LittleIntermediate, XRHandJointID.LittleDistal, XRHandJointID.LittleTip
-    };
 
     private static readonly int s_RimColorId = Shader.PropertyToID("_RimColor");
     private static readonly int s_FillColorId = Shader.PropertyToID("_FillColor");
     private static readonly int s_RimPowerId = Shader.PropertyToID("_RimPower");
     private static readonly int s_OpacityId = Shader.PropertyToID("_Opacity");
+    private static readonly int s_WristPosWsId = Shader.PropertyToID("_WristPosWS");
+    private static readonly int s_WristDirWsId = Shader.PropertyToID("_WristDirWS");
+    private static readonly int s_WristFadeStartId = Shader.PropertyToID("_WristFadeStart");
+    private static readonly int s_WristFadeEndId = Shader.PropertyToID("_WristFadeEnd");
 
     private static readonly List<XRHandSubsystem> s_HandSubsystems = new();
     private XRHandSubsystem handSubsystem;
 
-    private Material leftHandMat;
-    private Material rightHandMat;
-    private HandVisualRig leftRig;
-    private HandVisualRig rightRig;
+    private HandMeshInstance leftHandInstance;
+    private HandMeshInstance rightHandInstance;
 
     private void Awake()
     {
         if (passthroughSetup == null)
             passthroughSetup = FindFirstObjectByType<MixedRealityPassthroughSetup>(FindObjectsInactive.Include);
 
-        if (xrOrigin == null && Camera.main != null && Camera.main.transform.parent != null)
-            xrOrigin = Camera.main.transform.parent;
+        if (xrOrigin == null)
+        {
+            if (Camera.main != null && Camera.main.transform.parent != null)
+            {
+                xrOrigin = Camera.main.transform.parent;
+            }
+            else
+            {
+                GameObject rig = GameObject.Find("XR Origin (XR Rig)");
+                if (rig != null)
+                    xrOrigin = rig.transform;
+            }
+        }
 
         Shader shader = Shader.Find("GlimpseOfAMemory/HandSilhouette");
         if (shader == null)
@@ -120,23 +81,15 @@ public class MemoryHandSilhouette : MonoBehaviour
             return;
         }
 
-        leftHandMat = CreateSilhouetteMaterial(shader);
-        rightHandMat = CreateSilhouetteMaterial(shader);
-
-        leftRig = BuildHandRig("LeftHandSilhouette", leftHandMat);
-        rightRig = BuildHandRig("RightHandSilhouette", rightHandMat);
+        Transform parentSpace = xrOrigin != null ? xrOrigin : transform;
+        leftHandInstance = SpawnHandMesh("Hands/Left Hand Tracking", parentSpace, shader);
+        rightHandInstance = SpawnHandMesh("Hands/Right Hand Tracking", parentSpace, shader);
     }
 
     private void OnDestroy()
     {
-        if (leftRig?.root != null)
-            Destroy(leftRig.root);
-        if (rightRig?.root != null)
-            Destroy(rightRig.root);
-        if (leftHandMat != null)
-            Destroy(leftHandMat);
-        if (rightHandMat != null)
-            Destroy(rightHandMat);
+        DestroyHandInstance(leftHandInstance);
+        DestroyHandInstance(rightHandInstance);
     }
 
     private void Update()
@@ -154,178 +107,120 @@ public class MemoryHandSilhouette : MonoBehaviour
 
         if (handSubsystem == null || !handSubsystem.running)
         {
-            UpdateRigVisibility(leftRig, leftHandMat, false);
-            UpdateRigVisibility(rightRig, rightHandMat, false);
+            UpdateHandVisual(default, leftHandInstance, false);
+            UpdateHandVisual(default, rightHandInstance, false);
             return;
         }
 
-        UpdateHandRig(handSubsystem.leftHand, leftRig, leftHandMat, modeAllows);
-        UpdateHandRig(handSubsystem.rightHand, rightRig, rightHandMat, modeAllows);
+        UpdateHandVisual(handSubsystem.leftHand, leftHandInstance, modeAllows && handSubsystem.leftHand.isTracked);
+        UpdateHandVisual(handSubsystem.rightHand, rightHandInstance, modeAllows && handSubsystem.rightHand.isTracked);
     }
 
-    private Material CreateSilhouetteMaterial(Shader shader)
+    private HandMeshInstance SpawnHandMesh(string resourcePath, Transform parentSpace, Shader shader)
     {
+        GameObject prefab = Resources.Load<GameObject>(resourcePath);
+        if (prefab == null)
+        {
+            Debug.LogWarning($"MemoryHandSilhouette: Missing hand prefab at Resources/{resourcePath}.", this);
+            return null;
+        }
+
+        GameObject instanceGo = Instantiate(prefab, parentSpace, false);
+        instanceGo.name = prefab.name + " (Silhouette)";
+
+        // Let MemoryHandSilhouette smoothly fade visibility via shader _Opacity rather than abrupt toggles.
+        XRHandMeshController meshCtrl = instanceGo.GetComponent<XRHandMeshController>();
+        if (meshCtrl != null)
+            meshCtrl.enabled = false;
+
         Material mat = new Material(shader);
         mat.SetColor(s_RimColorId, rimColor);
         mat.SetColor(s_FillColorId, fillColor);
         mat.SetFloat(s_RimPowerId, rimPower);
         mat.SetFloat(s_OpacityId, 0f);
-        return mat;
-    }
+        mat.SetVector(s_WristDirWsId, Vector4.zero);
+        mat.SetFloat(s_WristFadeStartId, wristFadeStart);
+        mat.SetFloat(s_WristFadeEndId, wristFadeEnd);
 
-    private HandVisualRig BuildHandRig(string rigName, Material mat)
-    {
-        GameObject root = new GameObject(rigName);
-        root.transform.SetParent(transform, false);
-
-        HandVisualRig rig = new HandVisualRig { root = root };
-
-        GameObject palm = CreatePrimitiveNoCollider(PrimitiveType.Sphere, "Palm", root.transform, mat);
-        palm.transform.localScale = new Vector3(0.068f, 0.022f, 0.078f);
-        rig.palmTransform = palm.transform;
-
-        for (int i = 0; i < s_Bones.Length; i++)
+        SkinnedMeshRenderer[] renderers = instanceGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
         {
-            GameObject bone = CreatePrimitiveNoCollider(PrimitiveType.Capsule, "Bone_" + i, root.transform, mat);
-            rig.boneTransforms.Add(bone.transform);
+            renderers[i].sharedMaterial = mat;
+            renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderers[i].receiveShadows = false;
+            renderers[i].updateWhenOffscreen = true;
+            renderers[i].enabled = false;
         }
 
-        for (int i = 0; i < s_TrackedJoints.Length; i++)
+        return new HandMeshInstance
         {
-            GameObject joint = CreatePrimitiveNoCollider(PrimitiveType.Sphere, "Joint_" + i, root.transform, mat);
-            rig.jointTransforms.Add(joint.transform);
-        }
-
-        root.SetActive(false);
-        return rig;
+            root = instanceGo,
+            renderers = renderers,
+            material = mat,
+            currentAlpha = 0f
+        };
     }
 
-    private static GameObject CreatePrimitiveNoCollider(PrimitiveType type, string name, Transform parent, Material mat)
+    private static void DestroyHandInstance(HandMeshInstance instance)
     {
-        GameObject go = GameObject.CreatePrimitive(type);
-        go.name = name;
-        go.transform.SetParent(parent, false);
-
-        Collider col = go.GetComponent<Collider>();
-        if (col != null)
-            Destroy(col);
-
-        MeshRenderer renderer = go.GetComponent<MeshRenderer>();
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.sharedMaterial = mat;
-        return go;
+        if (instance == null)
+            return;
+        if (instance.root != null)
+            Destroy(instance.root);
+        if (instance.material != null)
+            Destroy(instance.material);
     }
 
-    private void UpdateHandRig(XRHand hand, HandVisualRig rig, Material mat, bool modeAllows)
+    private void UpdateHandVisual(XRHand hand, HandMeshInstance instance, bool shouldShow)
     {
-        bool active = modeAllows && hand.isTracked;
-        UpdateRigVisibility(rig, mat, active);
-        if (!active || rig.currentAlpha <= 0.005f)
+        if (instance == null || instance.material == null)
             return;
 
-        if (rig.palmTransform != null)
+        float targetAlpha = shouldShow ? 1f : 0f;
+        instance.currentAlpha = Mathf.Lerp(instance.currentAlpha, targetAlpha, 1f - Mathf.Exp(-fadeSpeed * Time.deltaTime));
+
+        bool visible = instance.currentAlpha > 0.01f || shouldShow;
+        if (instance.renderers != null)
         {
+            for (int i = 0; i < instance.renderers.Length; i++)
+            {
+                if (instance.renderers[i] != null && instance.renderers[i].enabled != visible)
+                    instance.renderers[i].enabled = visible;
+            }
+        }
+
+        Material mat = instance.material;
+        mat.SetColor(s_RimColorId, rimColor);
+        mat.SetColor(s_FillColorId, fillColor);
+        mat.SetFloat(s_RimPowerId, rimPower);
+        mat.SetFloat(s_OpacityId, instance.currentAlpha);
+        mat.SetFloat(s_WristFadeStartId, wristFadeStart);
+        mat.SetFloat(s_WristFadeEndId, wristFadeEnd);
+
+        if (shouldShow)
+        {
+            XRHandJoint wrist = hand.GetJoint(XRHandJointID.Wrist);
             XRHandJoint palm = hand.GetJoint(XRHandJointID.Palm);
-            if (palm.TryGetPose(out Pose palmPose))
+            if (wrist.TryGetPose(out Pose wristPose) && palm.TryGetPose(out Pose palmPose))
             {
-                rig.palmTransform.position = ToWorldPos(palmPose.position);
-                rig.palmTransform.rotation = ToWorldRot(palmPose.rotation);
+                Vector3 wristWorld = ToWorldPos(wristPose.position);
+                Vector3 palmWorld = ToWorldPos(palmPose.position);
+                Vector3 dir = palmWorld - wristWorld;
+                if (dir.sqrMagnitude > 0.00001f)
+                {
+                    dir.Normalize();
+                    mat.SetVector(s_WristPosWsId, new Vector4(wristWorld.x, wristWorld.y, wristWorld.z, 1f));
+                    mat.SetVector(s_WristDirWsId, new Vector4(dir.x, dir.y, dir.z, 1f));
+                    return;
+                }
             }
         }
 
-        for (int i = 0; i < s_Bones.Length; i++)
-        {
-            BoneSegment seg = s_Bones[i];
-            Transform boneTr = rig.boneTransforms[i];
-
-            XRHandJoint fromJoint = hand.GetJoint(seg.from);
-            XRHandJoint toJoint = hand.GetJoint(seg.to);
-
-            if (!fromJoint.TryGetPose(out Pose fromPose) || !toJoint.TryGetPose(out Pose toPose))
-            {
-                boneTr.gameObject.SetActive(false);
-                continue;
-            }
-
-            Vector3 pA = ToWorldPos(fromPose.position);
-            Vector3 pB = ToWorldPos(toPose.position);
-            Vector3 delta = pB - pA;
-            float len = delta.magnitude;
-
-            if (len < 0.002f)
-            {
-                boneTr.gameObject.SetActive(false);
-                continue;
-            }
-
-            if (!boneTr.gameObject.activeSelf)
-                boneTr.gameObject.SetActive(true);
-
-            float radius = seg.fallbackRadius;
-            if (toJoint.TryGetRadius(out float jointRadius) && jointRadius > 0.002f)
-                radius = jointRadius;
-
-            radius *= jointScaleMultiplier;
-            float diameter = radius * 2f;
-
-            boneTr.position = (pA + pB) * 0.5f;
-            boneTr.rotation = Quaternion.FromToRotation(Vector3.up, delta / len);
-            boneTr.localScale = new Vector3(diameter, len * 0.5f, diameter);
-        }
-
-        for (int i = 0; i < s_TrackedJoints.Length; i++)
-        {
-            Transform jointTr = rig.jointTransforms[i];
-            XRHandJoint joint = hand.GetJoint(s_TrackedJoints[i]);
-
-            if (!joint.TryGetPose(out Pose pose))
-            {
-                jointTr.gameObject.SetActive(false);
-                continue;
-            }
-
-            if (!jointTr.gameObject.activeSelf)
-                jointTr.gameObject.SetActive(true);
-
-            float radius = 0.0085f;
-            if (joint.TryGetRadius(out float r) && r > 0.002f)
-                radius = r;
-
-            float diameter = radius * 2f * jointScaleMultiplier;
-            jointTr.position = ToWorldPos(pose.position);
-            jointTr.localScale = Vector3.one * diameter;
-        }
-    }
-
-    private void UpdateRigVisibility(HandVisualRig rig, Material mat, bool shouldShow)
-    {
-        if (rig == null || rig.root == null)
-            return;
-
-        float target = shouldShow ? 1f : 0f;
-        rig.currentAlpha = Mathf.Lerp(rig.currentAlpha, target, 1f - Mathf.Exp(-fadeSpeed * Time.deltaTime));
-
-        bool visible = rig.currentAlpha > 0.01f || shouldShow;
-        if (rig.root.activeSelf != visible)
-            rig.root.SetActive(visible);
-
-        if (mat != null)
-        {
-            mat.SetColor(s_RimColorId, rimColor);
-            mat.SetColor(s_FillColorId, fillColor);
-            mat.SetFloat(s_RimPowerId, rimPower);
-            mat.SetFloat(s_OpacityId, rig.currentAlpha);
-        }
+        mat.SetVector(s_WristDirWsId, Vector4.zero);
     }
 
     private Vector3 ToWorldPos(Vector3 localPos)
     {
         return xrOrigin != null ? xrOrigin.TransformPoint(localPos) : localPos;
-    }
-
-    private Quaternion ToWorldRot(Quaternion localRot)
-    {
-        return xrOrigin != null ? xrOrigin.rotation * localRot : localRot;
     }
 }

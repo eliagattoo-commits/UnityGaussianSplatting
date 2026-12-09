@@ -26,7 +26,8 @@ public class MemoryPalmMenu : MonoBehaviour
     [Header("Palm Placement & Visibility")]
     [SerializeField] private Vector3 palmOffset = new Vector3(0f, 0.095f, 0.03f);
     [SerializeField] private float panelScale = 0.00055f;
-    [SerializeField, Range(0f, 1f)] private float palmFacingThreshold = 0.35f;
+    [SerializeField, Range(0f, 1f)] private float palmFacingThreshold = 0.25f;
+    [SerializeField] private float palmGraceDuration = 0.35f;
     [SerializeField] private float followSmoothness = 14f;
     [SerializeField] private float fadeSpeed = 10f;
 
@@ -98,6 +99,8 @@ public class MemoryPalmMenu : MonoBehaviour
     private float lastTapTime;
     private bool wasPinching;
     private bool wasRayPinching;
+    private float palmGraceTimer;
+    private bool menuPlacedOnce;
 
     // Right-hand ray & feedback
     private LineRenderer rayLine;
@@ -288,12 +291,12 @@ public class MemoryPalmMenu : MonoBehaviour
         cursorRect.anchorMin = new Vector2(0.5f, 0.5f);
         cursorRect.anchorMax = new Vector2(0.5f, 0.5f);
         cursorRect.pivot = new Vector2(0.5f, 0.5f);
-        cursorRect.sizeDelta = new Vector2(14f, 14f);
+        cursorRect.sizeDelta = new Vector2(18f, 18f);
         cursorImage = cursorGo.AddComponent<Image>();
         cursorImage.sprite = circlePointerSprite;
         cursorImage.type = Image.Type.Simple;
         cursorImage.preserveAspect = true;
-        cursorImage.color = new Color(1f, 1f, 1f, 0.95f);
+        cursorImage.color = Color.white;
         cursorImage.enabled = false;
         cursorTransform = cursorGo.transform;
         cursorTransform.SetAsLastSibling();
@@ -697,15 +700,29 @@ public class MemoryPalmMenu : MonoBehaviour
                 Vector3 palmNormal = -(palmRot * Vector3.up);
                 Vector3 toHead = (Camera.main.transform.position - palmWorld).normalized;
 
-                if (Vector3.Dot(palmNormal, toHead) >= palmFacingThreshold)
+                bool facingHead = Vector3.Dot(palmNormal, toHead) >= palmFacingThreshold;
+                if (facingHead)
+                    palmGraceTimer = palmGraceDuration;
+                else
+                    palmGraceTimer = Mathf.Max(0f, palmGraceTimer - Time.deltaTime);
+
+                if (facingHead || palmGraceTimer > 0f)
                 {
                     shouldShow = true;
                     Vector3 targetPos = palmWorld + Vector3.up * palmOffset.y + toHead * palmOffset.z;
                     Quaternion targetRot = Quaternion.LookRotation((targetPos - Camera.main.transform.position).normalized, Vector3.up);
 
-                    float t = 1f - Mathf.Exp(-followSmoothness * Time.deltaTime);
-                    menuCanvas.transform.position = Vector3.Lerp(menuCanvas.transform.position, targetPos, t);
-                    menuCanvas.transform.rotation = Quaternion.Slerp(menuCanvas.transform.rotation, targetRot, t);
+                    if (!menuPlacedOnce || currentAlpha < 0.02f)
+                    {
+                        menuCanvas.transform.SetPositionAndRotation(targetPos, targetRot);
+                        menuPlacedOnce = true;
+                    }
+                    else
+                    {
+                        float t = 1f - Mathf.Exp(-followSmoothness * Time.deltaTime);
+                        menuCanvas.transform.position = Vector3.Lerp(menuCanvas.transform.position, targetPos, t);
+                        menuCanvas.transform.rotation = Quaternion.Slerp(menuCanvas.transform.rotation, targetRot, t);
+                    }
                 }
             }
         }
@@ -741,14 +758,12 @@ public class MemoryPalmMenu : MonoBehaviour
             }
 
             Ray mouseRay = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
-            Plane editorPlane = new Plane(rootRect.forward, rootRect.position);
-            if (!editorPlane.Raycast(mouseRay, out float enter) || enter <= 0f)
+            if (!TryIntersectPanelPlane(mouseRay, 10f, out Vector3 hitWorld))
             {
                 HideCursorAndClearHover();
                 return;
             }
 
-            Vector3 hitWorld = mouseRay.GetPoint(enter);
             Vector3 hitLocal = rootRect.InverseTransformPoint(hitWorld);
             bool insidePanel = GetPaddedPanelRect(20f).Contains(new Vector2(hitLocal.x, hitLocal.y));
             IsInteractingWithMenu = insidePanel;
@@ -797,8 +812,7 @@ public class MemoryPalmMenu : MonoBehaviour
         }
 
         Ray handRay = new Ray(smoothedRayOrigin, smoothedRayDir);
-        Plane panelPlane = new Plane(rootRect.forward, rootRect.position);
-        if (!panelPlane.Raycast(handRay, out float hitDist) || hitDist <= 0f || hitDist > maxRayDistance)
+        if (!TryIntersectPanelPlane(handRay, maxRayDistance, out Vector3 rayHitWorld))
         {
             SetRayVisible(false, Vector3.zero, Vector3.zero, false);
             HideCursorAndClearHover();
@@ -806,7 +820,6 @@ public class MemoryPalmMenu : MonoBehaviour
             return;
         }
 
-        Vector3 rayHitWorld = handRay.GetPoint(hitDist);
         Vector3 rayHitLocal = rootRect.InverseTransformPoint(rayHitWorld);
         bool inside = GetPaddedPanelRect(36f).Contains(new Vector2(rayHitLocal.x, rayHitLocal.y));
         IsInteractingWithMenu = inside;
@@ -836,13 +849,17 @@ public class MemoryPalmMenu : MonoBehaviour
         if (rightAim != null)
         {
             MetaAimFlags flags = (MetaAimFlags)(uint)rightAim.aimFlags.ReadValue();
-            if ((flags & MetaAimFlags.Valid) != 0)
+            if ((flags & (MetaAimFlags.Valid | MetaAimFlags.Computed)) != 0)
             {
-                origin = ToWorldPos(rightAim.devicePosition.ReadValue());
-                direction = (ToWorldRot(rightAim.deviceRotation.ReadValue()) * Vector3.forward).normalized;
-                isPinching = rightAim.indexPressed.isPressed;
-                wasRayPinching = isPinching;
-                return true;
+                Vector3 aimDir = ToWorldRot(rightAim.deviceRotation.ReadValue()) * Vector3.forward;
+                if (aimDir.sqrMagnitude > 0.01f)
+                {
+                    origin = ToWorldPos(rightAim.devicePosition.ReadValue());
+                    direction = aimDir.normalized;
+                    isPinching = rightAim.indexPressed.isPressed;
+                    wasRayPinching = isPinching;
+                    return true;
+                }
             }
         }
 
@@ -930,6 +947,21 @@ public class MemoryPalmMenu : MonoBehaviour
 
         hoveredButton = newHover;
         return newHover != null;
+    }
+
+    private bool TryIntersectPanelPlane(Ray ray, float maxDistance, out Vector3 hitWorld)
+    {
+        hitWorld = Vector3.zero;
+        float denom = Vector3.Dot(rootRect.forward, ray.direction);
+        if (Mathf.Abs(denom) < 0.0001f)
+            return false;
+
+        float enter = Vector3.Dot(rootRect.position - ray.origin, rootRect.forward) / denom;
+        if (enter <= 0f || enter > maxDistance)
+            return false;
+
+        hitWorld = ray.GetPoint(enter);
+        return true;
     }
 
     private Rect GetPaddedPanelRect(float padding)
@@ -1167,16 +1199,24 @@ public class MemoryPalmMenu : MonoBehaviour
         Color[] pixels = new Color[size * size];
 
         float center = (size - 1) * 0.5f;
-        float radius = center - 1.5f;
+        float outerRadius = center - 1.5f;
+        float innerRadius = outerRadius - 3.2f;
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
                 float dx = x - center;
                 float dy = y - center;
-                float dist = Mathf.Sqrt(dx * dx + dy * dy) - radius;
-                float alpha = Mathf.Clamp01(0.5f - dist);
-                pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float outerAlpha = Mathf.Clamp01(0.5f - (d - outerRadius));
+                float ringFactor = Mathf.Clamp01(0.5f + (d - innerRadius));
+
+                // Soft dark-gray translucent center with crisp light border ring (matches Meta Quest pointer dot)
+                Color fillCol = new Color(0.20f, 0.22f, 0.25f, 0.65f);
+                Color ringCol = new Color(0.95f, 0.96f, 0.98f, 0.92f);
+                Color c = Color.Lerp(fillCol, ringCol, ringFactor);
+                c.a *= outerAlpha;
+                pixels[y * size + x] = c;
             }
         }
 
