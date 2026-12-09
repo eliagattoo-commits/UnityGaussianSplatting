@@ -39,6 +39,9 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private bool previewInEditorWithoutXR = true;
     [SerializeField] private Vector3 editorCameraOffset = new Vector3(-0.14f, -0.04f, 0.48f);
 
+    [Header("Memory List Pagination")]
+    [SerializeField] private int memoriesPerPage = 5;
+
     private bool editorMenuVisible = true;
 
     private sealed class PokeButton
@@ -67,6 +70,10 @@ public class MemoryPalmMenu : MonoBehaviour
 
     private readonly List<PokeButton> buttons = new();
     private readonly List<PokeButton> memoryButtons = new();
+    private readonly List<int> slotMemoryIndices = new();
+
+    private TextMeshProUGUI pageIndicatorLabel;
+    private int currentPage;
 
     private Sprite roundedPanelSprite;
     private Sprite roundedOutlineSprite;
@@ -91,6 +98,7 @@ public class MemoryPalmMenu : MonoBehaviour
     private void Awake()
     {
         ResolveReferences();
+        libraryController?.RefreshFromStreamingAssets();
         BuildSprites();
         BuildAppleGlassUI();
     }
@@ -98,13 +106,19 @@ public class MemoryPalmMenu : MonoBehaviour
     private void OnEnable()
     {
         if (libraryController != null)
+        {
             libraryController.OnMemoryChanged += HandleMemoryChanged;
+            libraryController.OnLibraryUpdated += HandleLibraryUpdated;
+        }
     }
 
     private void OnDisable()
     {
         if (libraryController != null)
+        {
             libraryController.OnMemoryChanged -= HandleMemoryChanged;
+            libraryController.OnLibraryUpdated -= HandleLibraryUpdated;
+        }
     }
 
     private void Update()
@@ -173,7 +187,10 @@ public class MemoryPalmMenu : MonoBehaviour
 
         rootRect = canvasGo.GetComponent<RectTransform>();
         int memoryCount = libraryController != null ? libraryController.Memories.Count : 0;
-        float memoryListHeight = Mathf.Max(1, Mathf.Min(memoryCount, 5)) * 46f;
+        int perPage = Mathf.Max(1, memoriesPerPage);
+        int visibleRows = Mathf.Max(1, Mathf.Min(memoryCount, perPage));
+        bool needsPagination = memoryCount > perPage;
+        float memoryListHeight = visibleRows * 46f + (needsPagination ? 38f : 0f);
         float totalHeight = 250f + memoryListHeight;
         rootRect.sizeDelta = new Vector2(360f, totalHeight);
 
@@ -339,29 +356,139 @@ public class MemoryPalmMenu : MonoBehaviour
             return;
         }
 
-        int count = Mathf.Min(libraryController.Memories.Count, 5);
-        listRect.sizeDelta = new Vector2(0f, count * 44f + Mathf.Max(0, count - 1) * 6f);
+        int totalMemories = libraryController.Memories.Count;
+        int perPage = Mathf.Max(1, memoriesPerPage);
+        int visibleRows = Mathf.Min(totalMemories, perPage);
+        bool needsPagination = totalMemories > perPage;
 
-        for (int i = 0; i < count; i++)
+        listRect.sizeDelta = new Vector2(
+            0f,
+            visibleRows * 40f + Mathf.Max(0, visibleRows - 1) * 6f + (needsPagination ? 38f : 0f)
+        );
+
+        memoryButtons.Clear();
+        slotMemoryIndices.Clear();
+
+        for (int i = 0; i < visibleRows; i++)
         {
-            int capturedIndex = i;
-            string name = libraryController.Memories[i].displayName;
+            int slotIndex = i;
+            slotMemoryIndices.Add(-1);
             PokeButton memBtn = CreatePillButton(
-                "Memory_" + i,
+                "MemorySlot_" + i,
                 listRect,
-                name,
+                string.Empty,
                 0f,
                 40f,
                 ColPillIdle,
                 new Color(1f, 1f, 1f, 0.24f),
-                () => libraryController.SelectMemory(capturedIndex),
-                () => libraryController.ActiveIndex == capturedIndex
+                () =>
+                {
+                    int memIdx = slotMemoryIndices[slotIndex];
+                    if (memIdx >= 0)
+                        libraryController.SelectMemory(memIdx);
+                },
+                () => slotMemoryIndices[slotIndex] >= 0 && libraryController.ActiveIndex == slotMemoryIndices[slotIndex]
             );
             memBtn.selectedTextColor = ColTextPrimary;
             memBtn.label.alignment = TextAlignmentOptions.MidlineLeft;
             memBtn.label.margin = new Vector4(14f, 0f, 14f, 0f);
             memoryButtons.Add(memBtn);
         }
+
+        if (needsPagination)
+            BuildPaginationRow(listRect);
+
+        if (libraryController.ActiveIndex >= 0)
+            currentPage = libraryController.ActiveIndex / perPage;
+
+        RefreshMemoryPage();
+    }
+
+    private void BuildPaginationRow(RectTransform parent)
+    {
+        GameObject row = CreateUIObject("PaginationRow", parent);
+        RectTransform rowRect = row.GetComponent<RectTransform>();
+        rowRect.sizeDelta = new Vector2(0f, 32f);
+
+        HorizontalLayoutGroup h = row.AddComponent<HorizontalLayoutGroup>();
+        h.spacing = 8f;
+        h.childControlWidth = true;
+        h.childControlHeight = true;
+        h.childForceExpandWidth = false;
+        h.childForceExpandHeight = true;
+
+        CreatePillButton(
+            "PrevPageBtn",
+            rowRect,
+            "<",
+            52f,
+            32f,
+            ColPillIdle,
+            ColPillHover,
+            () => ChangePage(-1),
+            null
+        );
+
+        GameObject pageGo = CreateUIObject("PageIndicator", rowRect);
+        LayoutElement pageLe = pageGo.AddComponent<LayoutElement>();
+        pageLe.flexibleWidth = 1f;
+        pageIndicatorLabel = pageGo.AddComponent<TextMeshProUGUI>();
+        pageIndicatorLabel.text = "1 / 1";
+        pageIndicatorLabel.fontSize = 13f;
+        pageIndicatorLabel.fontStyle = FontStyles.Normal;
+        pageIndicatorLabel.fontWeight = FontWeight.SemiBold;
+        pageIndicatorLabel.color = ColTextSecondary;
+        pageIndicatorLabel.alignment = TextAlignmentOptions.Center;
+
+        CreatePillButton(
+            "NextPageBtn",
+            rowRect,
+            ">",
+            52f,
+            32f,
+            ColPillIdle,
+            ColPillHover,
+            () => ChangePage(1),
+            null
+        );
+    }
+
+    private void ChangePage(int delta)
+    {
+        if (libraryController == null || libraryController.Memories.Count == 0)
+            return;
+
+        int perPage = Mathf.Max(1, memoriesPerPage);
+        int pageCount = Mathf.Max(1, Mathf.CeilToInt(libraryController.Memories.Count / (float)perPage));
+        currentPage = ((currentPage + delta) % pageCount + pageCount) % pageCount;
+        RefreshMemoryPage();
+    }
+
+    private void RefreshMemoryPage()
+    {
+        if (libraryController == null || memoryButtons.Count == 0)
+            return;
+
+        int total = libraryController.Memories.Count;
+        int perPage = Mathf.Max(1, memoriesPerPage);
+        int pageCount = Mathf.Max(1, Mathf.CeilToInt(total / (float)perPage));
+        currentPage = Mathf.Clamp(currentPage, 0, pageCount - 1);
+
+        int startIdx = currentPage * perPage;
+        for (int i = 0; i < memoryButtons.Count; i++)
+        {
+            int memIdx = startIdx + i;
+            bool hasItem = memIdx < total;
+            slotMemoryIndices[i] = hasItem ? memIdx : -1;
+
+            PokeButton btn = memoryButtons[i];
+            btn.rect.gameObject.SetActive(hasItem);
+            if (hasItem)
+                btn.label.text = libraryController.Memories[memIdx].displayName;
+        }
+
+        if (pageIndicatorLabel != null)
+            pageIndicatorLabel.text = $"{currentPage + 1} / {pageCount}";
     }
 
     private void BuildFooterActions(RectTransform parent)
@@ -589,6 +716,8 @@ public class MemoryPalmMenu : MonoBehaviour
             for (int i = 0; i < buttons.Count; i++)
             {
                 PokeButton btn = buttons[i];
+                if (!btn.rect.gameObject.activeInHierarchy)
+                    continue;
                 Vector3 localInBtn = btn.rect.InverseTransformPoint(hitWorld);
                 if (btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y)))
                 {
@@ -641,6 +770,8 @@ public class MemoryPalmMenu : MonoBehaviour
         for (int i = 0; i < buttons.Count; i++)
         {
             PokeButton btn = buttons[i];
+            if (!btn.rect.gameObject.activeInHierarchy)
+                continue;
             Vector3 localInBtn = btn.rect.InverseTransformPoint(tipWorld);
             bool insideXY = btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y));
 
@@ -666,6 +797,8 @@ public class MemoryPalmMenu : MonoBehaviour
         for (int i = 0; i < buttons.Count; i++)
         {
             PokeButton btn = buttons[i];
+            if (!btn.rect.gameObject.activeInHierarchy)
+                continue;
             bool selected = btn.isSelected != null && btn.isSelected();
 
             Color targetBg = selected ? btn.selectedColor : (btn.pressAnim > 0.05f ? btn.hoverColor : btn.baseColor);
@@ -683,6 +816,11 @@ public class MemoryPalmMenu : MonoBehaviour
     private void HandleMemoryChanged(int _)
     {
         // Visual state updates automatically in UpdateButtonVisuals via isSelected()
+    }
+
+    private void HandleLibraryUpdated()
+    {
+        RefreshMemoryPage();
     }
 
     private Vector3 ToWorldPos(Vector3 localPos)

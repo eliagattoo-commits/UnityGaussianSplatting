@@ -7,7 +7,7 @@ using GaussianSplatting.Runtime;
 
 /// <summary>
 /// Manages a library of Gaussian Splat (.ply) memories stored in Assets/StreamingAssets
-/// (or custom paths) and lets the user switch between them smoothly at runtime.
+/// and lets the user switch between them smoothly at runtime.
 /// </summary>
 [DisallowMultipleComponent]
 public class MemoryLibraryController : MonoBehaviour
@@ -36,6 +36,7 @@ public class MemoryLibraryController : MonoBehaviour
     public int ActiveIndex { get; private set; } = -1;
 
     public event Action<int> OnMemoryChanged;
+    public event Action OnLibraryUpdated;
 
     private void Awake()
     {
@@ -49,7 +50,6 @@ public class MemoryLibraryController : MonoBehaviour
             materialisationController = GetComponent<MemoryMaterialisationController>();
 
         RefreshFromStreamingAssets();
-        SyncActiveIndex();
     }
 
 #if UNITY_EDITOR
@@ -60,8 +60,9 @@ public class MemoryLibraryController : MonoBehaviour
 #endif
 
     /// <summary>
-    /// Scans StreamingAssets (when accessible on disk) and merges any .ply files
-    /// into the selectable library while preserving Inspector-configured entries for Android builds.
+    /// Scans StreamingAssets (when accessible on disk) and syncs the selectable
+    /// library strictly to the .ply files currently present there, preserving any
+    /// custom display names while keeping the serialized list intact on Android builds.
     /// </summary>
     [ContextMenu("Refresh PLY List From StreamingAssets")]
     public void RefreshFromStreamingAssets()
@@ -72,31 +73,34 @@ public class MemoryLibraryController : MonoBehaviour
         string streamingPath = Application.streamingAssetsPath;
         if (!string.IsNullOrEmpty(streamingPath) && Directory.Exists(streamingPath))
         {
+            Dictionary<string, string> existingNames = new(StringComparer.Ordinal);
+            for (int i = 0; i < memories.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(memories[i].sourcePath) && !string.IsNullOrWhiteSpace(memories[i].displayName))
+                    existingNames[memories[i].sourcePath] = memories[i].displayName;
+            }
+
             string[] plyFiles = Directory.GetFiles(streamingPath, "*.ply", SearchOption.AllDirectories);
             Array.Sort(plyFiles, StringComparer.OrdinalIgnoreCase);
 
+            memories.Clear();
             for (int i = 0; i < plyFiles.Length; i++)
             {
                 string relPath = Path.GetRelativePath(streamingPath, plyFiles[i]).Replace('\\', '/');
-                if (!ContainsSourcePath(relPath))
+                string displayName = existingNames.TryGetValue(relPath, out string customName)
+                    ? customName
+                    : FormatDisplayName(Path.GetFileNameWithoutExtension(plyFiles[i]));
+
+                memories.Add(new MemoryEntry
                 {
-                    memories.Add(new MemoryEntry
-                    {
-                        displayName = FormatDisplayName(Path.GetFileNameWithoutExtension(plyFiles[i])),
-                        sourcePath = relPath
-                    });
-                }
+                    displayName = displayName,
+                    sourcePath = relPath
+                });
             }
         }
 
-        if (splat != null && !string.IsNullOrWhiteSpace(splat.m_SourcePath) && !ContainsSourcePath(splat.m_SourcePath))
-        {
-            memories.Insert(0, new MemoryEntry
-            {
-                displayName = FormatDisplayName(Path.GetFileNameWithoutExtension(splat.m_SourcePath)),
-                sourcePath = splat.m_SourcePath
-            });
-        }
+        SyncActiveIndex();
+        OnLibraryUpdated?.Invoke();
     }
 
     public void SelectMemory(int index)
@@ -157,7 +161,10 @@ public class MemoryLibraryController : MonoBehaviour
     private void SyncActiveIndex()
     {
         if (splat == null || memories == null)
+        {
+            ActiveIndex = -1;
             return;
+        }
 
         for (int i = 0; i < memories.Count; i++)
         {
@@ -169,16 +176,6 @@ public class MemoryLibraryController : MonoBehaviour
         }
 
         ActiveIndex = memories.Count > 0 ? 0 : -1;
-    }
-
-    private bool ContainsSourcePath(string path)
-    {
-        for (int i = 0; i < memories.Count; i++)
-        {
-            if (string.Equals(memories[i].sourcePath, path, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
     }
 
     private static string FormatDisplayName(string rawName)
