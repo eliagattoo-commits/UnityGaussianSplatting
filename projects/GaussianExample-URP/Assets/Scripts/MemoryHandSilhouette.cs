@@ -14,7 +14,7 @@ public class MemoryHandSilhouette : MonoBehaviour
     [SerializeField] private Transform xrOrigin;
 
     [Header("Visibility")]
-    [SerializeField] private bool onlyInPassthrough = true;
+    [SerializeField] private bool onlyInPassthrough = false;
     [SerializeField] private float fadeSpeed = 10f;
 
     [Header("Visual Style (Meta Quest Silhouette)")]
