@@ -26,6 +26,7 @@ public class MemoryMaterialisationController : MonoBehaviour
     private float elapsed;
     private bool started;
     private float smoothedReveal;
+    private float externalDissolveFactor = 1f;
 
     private void Awake()
     {
@@ -55,12 +56,13 @@ public class MemoryMaterialisationController : MonoBehaviour
             started = true;
             elapsed = 0f;
             smoothedReveal = 0f;
+            externalDissolveFactor = 1f;
         }
 
         elapsed += Time.deltaTime;
 
         float progress = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, duration));
-        float targetReveal = Mathf.SmoothStep(0f, 1f, progress);
+        float targetReveal = Mathf.SmoothStep(0f, 1f, progress) * externalDissolveFactor;
 
         if (dissolveWithDistance && opacityController != null)
             targetReveal *= opacityController.DistanceFactor;
@@ -93,11 +95,17 @@ public class MemoryMaterialisationController : MonoBehaviour
         );
     }
 
+    public void SetExternalDissolveFactor(float factor)
+    {
+        externalDissolveFactor = Mathf.Clamp01(factor);
+    }
+
     public void RestartMaterialisation()
     {
         elapsed = 0f;
         started = false;
         smoothedReveal = 0f;
+        externalDissolveFactor = 1f;
 
         if (splat != null)
         {

@@ -407,7 +407,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1181059335}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fa850fbd5b8aded44846f96e35f1a9f5, type: 3}
   m_Name: 
@@ -419,7 +419,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1181059335}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 3859a92a05d4f5d418cb6ca605290e74, type: 3}
   m_Name: 
@@ -459,9 +459,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: dbc4db64bf49146f487016ee5f57853b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MixedRealityPassthroughSetup
+  initialMode: 0
+  modeTransitionDuration: 0.6
   targetCamera: {fileID: 0}
   clearSkybox: 1
   disableFog: 1
+  editorPassthroughPreviewColor: {r: 0.16, g: 0.17, b: 0.2, a: 0}
   arSession: {fileID: 0}
   arCameraManager: {fileID: 0}
   arInputManager: {fileID: 0}
@@ -596,6 +599,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 9147200356447112767, guid: 58d0a4ac86f2348deb02f3880c71378e, type: 3}
+      propertyPath: m_Enabled
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -666,6 +673,7 @@ GameObject:
   - component: {fileID: 1745073164}
   - component: {fileID: 1745073167}
   - component: {fileID: 1745073168}
+  - component: {fileID: 1745073169}
   m_Layer: 0
   m_Name: MLSharp_Reconstruction
   m_TagString: Untagged
@@ -867,8 +875,103 @@ MonoBehaviour:
   pinchReleaseDistance: 0.05
   minScale: 0.2
   maxScale: 6
+  scaleSensitivity: 2
   allowYRotation: 1
   transformSmoothness: 14
+  showPinchFeedback: 1
+  pinchDotSize: 0.016
+  pinchDotColor: {r: 1, g: 1, b: 1, a: 0.85}
+  tetherColor: {r: 1, g: 1, b: 1, a: 0.45}
+  feedbackFadeSpeed: 16
+--- !u!114 &1745073169
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1745073160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e577122c0913c4a609f0c9e028e70cc8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MemoryLibraryController
+  splat: {fileID: 0}
+  opacityController: {fileID: 0}
+  materialisationController: {fileID: 0}
+  dissolveOutDuration: 0.65
+  memories:
+  - displayName: 24A 02281
+    sourcePath: 24A_02281.ply
+  - displayName: IMG 4061
+    sourcePath: IMG_4061.ply
+  - displayName: IMG 4657
+    sourcePath: IMG_4657.ply
+  - displayName: IMG 5039
+    sourcePath: IMG_5039.ply
+  - displayName: IMG 6987
+    sourcePath: IMG_6987.ply
+  - displayName: 3 01489
+    sourcePath: __3_01489.ply
+--- !u!1 &1900000001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1900000002}
+  - component: {fileID: 1900000003}
+  m_Layer: 0
+  m_Name: PalmMenu
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1900000002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1900000001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1900000003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1900000001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f19b6b80b64b145559a402668b2311fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MemoryPalmMenu
+  passthroughSetup: {fileID: 0}
+  libraryController: {fileID: 0}
+  transformController: {fileID: 0}
+  opacityController: {fileID: 0}
+  materialisationController: {fileID: 0}
+  xrOrigin: {fileID: 0}
+  palmOffset: {x: 0, y: 0.095, z: 0.03}
+  panelScale: 0.00055
+  palmFacingThreshold: 0.35
+  followSmoothness: 14
+  fadeSpeed: 10
+  hoverDepth: 0.055
+  pokeDepth: 0.022
+  tapCooldown: 0.35
+  previewInEditorWithoutXR: 1
+  editorCameraOffset: {x: -0.14, y: -0.04, z: 0.48}
 --- !u!1 &2027052243 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 1717954561962503725, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
@@ -904,3 +1007,4 @@ SceneRoots:
   - {fileID: 1537472867}
   - {fileID: 1179958129}
   - {fileID: 1181059338}
+  - {fileID: 1900000002}

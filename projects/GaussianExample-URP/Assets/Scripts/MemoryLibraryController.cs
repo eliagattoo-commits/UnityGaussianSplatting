@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -6,7 +7,7 @@ using GaussianSplatting.Runtime;
 
 /// <summary>
 /// Manages a library of Gaussian Splat (.ply) memories stored in Assets/StreamingAssets
-/// (or custom paths) and lets the user switch between them at runtime.
+/// (or custom paths) and lets the user switch between them smoothly at runtime.
 /// </summary>
 [DisallowMultipleComponent]
 public class MemoryLibraryController : MonoBehaviour
@@ -23,8 +24,13 @@ public class MemoryLibraryController : MonoBehaviour
     [SerializeField] private MemoryOpacityController opacityController;
     [SerializeField] private MemoryMaterialisationController materialisationController;
 
+    [Header("Transition")]
+    [SerializeField] private float dissolveOutDuration = 0.65f;
+
     [Header("Memory Library (.ply files in StreamingAssets)")]
     [SerializeField] private List<MemoryEntry> memories = new();
+
+    private Coroutine transitionCoroutine;
 
     public IReadOnlyList<MemoryEntry> Memories => memories;
     public int ActiveIndex { get; private set; } = -1;
@@ -100,16 +106,52 @@ public class MemoryLibraryController : MonoBehaviour
 
         MemoryEntry entry = memories[index];
         ActiveIndex = index;
+        OnMemoryChanged?.Invoke(index);
 
-        if (!string.Equals(splat.m_SourcePath, entry.sourcePath, StringComparison.Ordinal))
+        if (transitionCoroutine != null)
+            StopCoroutine(transitionCoroutine);
+
+        transitionCoroutine = StartCoroutine(TransitionToMemoryCoroutine(entry));
+    }
+
+    private IEnumerator TransitionToMemoryCoroutine(MemoryEntry entry)
+    {
+        bool needsReload = !string.Equals(splat.m_SourcePath, entry.sourcePath, StringComparison.Ordinal);
+
+        if (needsReload && splat.HasValidRenderSetup && dissolveOutDuration > 0.01f)
+        {
+            float startReveal = opacityController != null ? opacityController.RevealProgress : 1f;
+            float elapsed = 0f;
+
+            while (elapsed < dissolveOutDuration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / dissolveOutDuration));
+                float factor = 1f - t;
+
+                opacityController?.SetRevealProgress(startReveal * factor);
+                materialisationController?.SetExternalDissolveFactor(factor);
+                yield return null;
+            }
+        }
+
+        if (needsReload)
         {
             splat.m_SourcePath = entry.sourcePath;
             splat.Reload();
+
+            float waitElapsed = 0f;
+            while (splat.isLoading && waitElapsed < 5f)
+            {
+                waitElapsed += Time.deltaTime;
+                yield return null;
+            }
         }
 
+        materialisationController?.SetExternalDissolveFactor(1f);
         opacityController?.RestoreMemory();
         materialisationController?.RestartMaterialisation();
-        OnMemoryChanged?.Invoke(index);
+        transitionCoroutine = null;
     }
 
     private void SyncActiveIndex()

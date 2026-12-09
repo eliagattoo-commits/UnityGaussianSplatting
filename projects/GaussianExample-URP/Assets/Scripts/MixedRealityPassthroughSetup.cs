@@ -7,10 +7,10 @@ using UnityEngine.XR.ARSubsystems;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 
 /// <summary>
-/// Configures the active XR camera for Mixed Reality passthrough or Black Box VR,
-/// ensures head-tracking InputActions on TrackedPoseDriver are enabled,
-/// disables XRInteractionSimulator on real XR hardware, and manages AR Foundation
-/// components cleanly across Editor and Meta Quest.
+/// Configures the active XR camera for Mixed Reality passthrough or Black Box VR
+/// with smooth alpha transitions, ensures head-tracking InputActions on TrackedPoseDriver
+/// are enabled, disables XRInteractionSimulator on real XR hardware, and manages
+/// AR Foundation components cleanly across Editor and Meta Quest.
 /// </summary>
 [DisallowMultipleComponent]
 public class MixedRealityPassthroughSetup : MonoBehaviour
@@ -23,11 +23,13 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
 
     [Header("Environment Mode")]
     [SerializeField] private EnvironmentMode initialMode = EnvironmentMode.Passthrough;
+    [SerializeField] private float modeTransitionDuration = 0.6f;
 
     [Header("Camera")]
     [SerializeField] private Camera targetCamera;
     [SerializeField] private bool clearSkybox = true;
     [SerializeField] private bool disableFog = true;
+    [SerializeField] private Color editorPassthroughPreviewColor = new Color(0.16f, 0.17f, 0.20f, 0f);
 
     [Header("AR Foundation (Device Only)")]
     [SerializeField] private ARSession arSession;
@@ -38,11 +40,18 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
     private static readonly List<XRCameraSubsystem> s_ActiveCameras = new();
     private static readonly List<XRInputSubsystem> s_ActiveInputs = new();
 
+    private float currentBgAlpha;
+    private float targetBgAlpha;
+    private bool cameraSubsystemSupported;
+
     public EnvironmentMode CurrentMode { get; private set; }
 
     private void Awake()
     {
         CurrentMode = initialMode;
+        currentBgAlpha = CurrentMode == EnvironmentMode.Passthrough ? 0f : 1f;
+        targetBgAlpha = currentBgAlpha;
+
         ApplyPassthroughCameraSettings();
         EnsureHeadTrackingEnabled();
         ConfigureARComponents();
@@ -54,11 +63,44 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
         EnsureHeadTrackingEnabled();
     }
 
+    private void Update()
+    {
+        if (Mathf.Approximately(currentBgAlpha, targetBgAlpha))
+            return;
+
+        float step = modeTransitionDuration > 0.01f
+            ? Time.deltaTime / modeTransitionDuration
+            : 1f;
+
+        currentBgAlpha = Mathf.MoveTowards(currentBgAlpha, targetBgAlpha, step);
+
+        if (targetCamera != null)
+            targetCamera.backgroundColor = GetBackgroundColor(currentBgAlpha);
+
+        if (CurrentMode == EnvironmentMode.BlackBox && currentBgAlpha >= 0.995f && arCameraManager != null && arCameraManager.enabled)
+        {
+            arCameraManager.enabled = false;
+        }
+    }
+
     public void SetEnvironmentMode(EnvironmentMode mode)
     {
         CurrentMode = mode;
-        ApplyPassthroughCameraSettings();
-        ConfigureARComponents();
+        targetBgAlpha = mode == EnvironmentMode.Passthrough ? 0f : 1f;
+
+        if (mode == EnvironmentMode.Passthrough && arCameraManager != null)
+        {
+            bool isXRDevice = Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive;
+            if (isXRDevice || cameraSubsystemSupported)
+                arCameraManager.enabled = true;
+        }
+
+        if (modeTransitionDuration <= 0.01f)
+        {
+            currentBgAlpha = targetBgAlpha;
+            ApplyPassthroughCameraSettings();
+            ConfigureARComponents();
+        }
     }
 
     public void ToggleEnvironmentMode()
@@ -85,15 +127,24 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
 
         targetCamera.allowHDR = false;
         targetCamera.clearFlags = CameraClearFlags.SolidColor;
-        targetCamera.backgroundColor = CurrentMode == EnvironmentMode.Passthrough
-            ? new Color(0f, 0f, 0f, 0f)
-            : new Color(0f, 0f, 0f, 1f);
+        targetCamera.backgroundColor = GetBackgroundColor(currentBgAlpha);
 
         if (clearSkybox)
             RenderSettings.skybox = null;
 
         if (disableFog)
             RenderSettings.fog = false;
+    }
+
+    private Color GetBackgroundColor(float alpha)
+    {
+        if (Application.isEditor && !XRSettings.isDeviceActive)
+        {
+            Color c = Color.Lerp(editorPassthroughPreviewColor, Color.black, alpha);
+            c.a = alpha;
+            return c;
+        }
+        return new Color(0f, 0f, 0f, alpha);
     }
 
     private void EnsureHeadTrackingEnabled()
@@ -144,10 +195,11 @@ public class MixedRealityPassthroughSetup : MonoBehaviour
         if (arSession != null)
             arSession.enabled = isXRDevice || s_ActiveSessions.Count > 0;
 
+        cameraSubsystemSupported = isXRDevice || s_ActiveCameras.Count > 0;
         if (arCameraManager != null)
         {
-            bool cameraSupported = isXRDevice || s_ActiveCameras.Count > 0;
-            arCameraManager.enabled = cameraSupported && CurrentMode == EnvironmentMode.Passthrough;
+            arCameraManager.enabled = cameraSubsystemSupported &&
+                (CurrentMode == EnvironmentMode.Passthrough || currentBgAlpha < 0.995f);
         }
 
         if (arInputManager != null)

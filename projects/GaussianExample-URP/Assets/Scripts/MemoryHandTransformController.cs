@@ -30,6 +30,13 @@ public class MemoryHandTransformController : MonoBehaviour
     [SerializeField] private bool allowYRotation = true;
     [SerializeField] private float transformSmoothness = 14f;
 
+    [Header("Visual Feedback (Apple-Style Pinch)")]
+    [SerializeField] private bool showPinchFeedback = true;
+    [SerializeField] private float pinchDotSize = 0.016f;
+    [SerializeField] private Color pinchDotColor = new Color(1f, 1f, 1f, 0.85f);
+    [SerializeField] private Color tetherColor = new Color(1f, 1f, 1f, 0.45f);
+    [SerializeField] private float feedbackFadeSpeed = 16f;
+
     private Vector3 defaultPosition;
     private Quaternion defaultRotation;
     private Vector3 defaultScale;
@@ -60,6 +67,18 @@ public class MemoryHandTransformController : MonoBehaviour
     private Quaternion desiredRot;
     private Vector3 desiredScale;
 
+    // Pinch visual feedback
+    private GameObject feedbackRoot;
+    private Transform leftDotTransform;
+    private Transform rightDotTransform;
+    private Material leftDotMat;
+    private Material rightDotMat;
+    private LineRenderer tetherLine;
+    private Material tetherMat;
+    private float leftDotWeight;
+    private float rightDotWeight;
+    private float tetherWeight;
+
     public bool IsManipulating => mode != ManipulationMode.None;
 
     private void Awake()
@@ -88,6 +107,20 @@ public class MemoryHandTransformController : MonoBehaviour
         defaultPosition = desiredPos;
         defaultRotation = desiredRot;
         defaultScale = desiredScale;
+
+        BuildPinchFeedbackVisuals();
+    }
+
+    private void OnDestroy()
+    {
+        if (feedbackRoot != null)
+            Destroy(feedbackRoot);
+        if (leftDotMat != null)
+            Destroy(leftDotMat);
+        if (rightDotMat != null)
+            Destroy(rightDotMat);
+        if (tetherMat != null)
+            Destroy(tetherMat);
     }
 
     public void ResetTransform()
@@ -110,7 +143,10 @@ public class MemoryHandTransformController : MonoBehaviour
         }
 
         if (handSubsystem == null || !handSubsystem.running)
+        {
+            UpdatePinchFeedback(false, Vector3.zero, false, Vector3.zero);
             return;
+        }
 
         bool leftValid = TryGetPinchState(handSubsystem.leftHand, ref leftPinching, out Vector3 leftPos);
         bool rightValid = TryGetPinchState(handSubsystem.rightHand, ref rightPinching, out Vector3 rightPos);
@@ -136,10 +172,10 @@ public class MemoryHandTransformController : MonoBehaviour
         else
         {
             mode = ManipulationMode.None;
-            // Keep desired state synced to actual transform when idle
             desiredPos = targetTransform.position;
             desiredRot = targetTransform.rotation;
             desiredScale = targetTransform.localScale;
+            UpdatePinchFeedback(false, leftPos, false, rightPos);
             return;
         }
 
@@ -147,6 +183,123 @@ public class MemoryHandTransformController : MonoBehaviour
         targetTransform.position = Vector3.Lerp(targetTransform.position, desiredPos, t);
         targetTransform.rotation = Quaternion.Slerp(targetTransform.rotation, desiredRot, t);
         targetTransform.localScale = Vector3.Lerp(targetTransform.localScale, desiredScale, t);
+
+        UpdatePinchFeedback(leftActive, leftPos, rightActive, rightPos);
+    }
+
+    private void BuildPinchFeedbackVisuals()
+    {
+        Shader shader = Shader.Find("Sprites/Default");
+        if (shader == null)
+            shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null)
+            return;
+
+        feedbackRoot = new GameObject("PinchFeedbackVisuals");
+
+        leftDotTransform = CreateFeedbackSphere("LeftPinchDot", shader, out leftDotMat);
+        rightDotTransform = CreateFeedbackSphere("RightPinchDot", shader, out rightDotMat);
+
+        GameObject lineGo = new GameObject("PinchTetherLine");
+        lineGo.transform.SetParent(feedbackRoot.transform, false);
+        tetherLine = lineGo.AddComponent<LineRenderer>();
+        tetherLine.useWorldSpace = true;
+        tetherLine.positionCount = 2;
+        tetherLine.startWidth = 0.0025f;
+        tetherLine.endWidth = 0.0025f;
+        tetherLine.numCapVertices = 4;
+        tetherLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        tetherLine.receiveShadows = false;
+        tetherMat = new Material(shader);
+        tetherMat.color = new Color(tetherColor.r, tetherColor.g, tetherColor.b, 0f);
+        tetherLine.material = tetherMat;
+        tetherLine.enabled = false;
+    }
+
+    private Transform CreateFeedbackSphere(string name, Shader shader, out Material mat)
+    {
+        GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        go.name = name;
+        go.transform.SetParent(feedbackRoot.transform, false);
+        go.transform.localScale = Vector3.zero;
+
+        Collider col = go.GetComponent<Collider>();
+        if (col != null)
+            Destroy(col);
+
+        MeshRenderer renderer = go.GetComponent<MeshRenderer>();
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+
+        mat = new Material(shader);
+        mat.color = new Color(pinchDotColor.r, pinchDotColor.g, pinchDotColor.b, 0f);
+        renderer.sharedMaterial = mat;
+        go.SetActive(false);
+
+        return go.transform;
+    }
+
+    private void UpdatePinchFeedback(bool leftActive, Vector3 leftPos, bool rightActive, Vector3 rightPos)
+    {
+        if (feedbackRoot == null)
+            return;
+
+        if (!showPinchFeedback)
+        {
+            if (feedbackRoot.activeSelf)
+                feedbackRoot.SetActive(false);
+            return;
+        }
+
+        if (!feedbackRoot.activeSelf)
+            feedbackRoot.SetActive(true);
+
+        float dt = 1f - Mathf.Exp(-feedbackFadeSpeed * Time.deltaTime);
+
+        leftDotWeight = Mathf.Lerp(leftDotWeight, leftActive ? 1f : 0f, dt);
+        rightDotWeight = Mathf.Lerp(rightDotWeight, rightActive ? 1f : 0f, dt);
+        tetherWeight = Mathf.Lerp(tetherWeight, (leftActive && rightActive) ? 1f : 0f, dt);
+
+        UpdateDotVisual(leftDotTransform, leftDotMat, leftActive, leftPos, leftDotWeight);
+        UpdateDotVisual(rightDotTransform, rightDotMat, rightActive, rightPos, rightDotWeight);
+
+        if (tetherLine != null)
+        {
+            bool showLine = tetherWeight > 0.01f;
+            tetherLine.enabled = showLine;
+            if (showLine)
+            {
+                if (leftActive && rightActive)
+                {
+                    tetherLine.SetPosition(0, leftPos);
+                    tetherLine.SetPosition(1, rightPos);
+                }
+                Color c = tetherColor;
+                c.a *= tetherWeight;
+                tetherMat.color = c;
+            }
+        }
+    }
+
+    private void UpdateDotVisual(Transform dot, Material mat, bool active, Vector3 worldPos, float weight)
+    {
+        if (dot == null || mat == null)
+            return;
+
+        bool visible = weight > 0.01f;
+        if (dot.gameObject.activeSelf != visible)
+            dot.gameObject.SetActive(visible);
+
+        if (!visible)
+            return;
+
+        if (active)
+            dot.position = worldPos;
+
+        dot.localScale = Vector3.one * (pinchDotSize * weight);
+        Color c = pinchDotColor;
+        c.a *= weight;
+        mat.color = c;
     }
 
     private bool TryGetPinchState(XRHand hand, ref bool isPinching, out Vector3 pinchWorldPos)

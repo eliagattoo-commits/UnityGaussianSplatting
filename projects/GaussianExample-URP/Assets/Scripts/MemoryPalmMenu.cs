@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR.Hands;
 
@@ -33,6 +34,12 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private float hoverDepth = 0.055f;
     [SerializeField] private float pokeDepth = 0.022f;
     [SerializeField] private float tapCooldown = 0.35f;
+
+    [Header("Editor Preview (No Headset)")]
+    [SerializeField] private bool previewInEditorWithoutXR = true;
+    [SerializeField] private Vector3 editorCameraOffset = new Vector3(-0.14f, -0.04f, 0.48f);
+
+    private bool editorMenuVisible = true;
 
     private sealed class PokeButton
     {
@@ -109,8 +116,14 @@ public class MemoryPalmMenu : MonoBehaviour
             handSubsystem = s_HandSubsystems.Count > 0 ? s_HandSubsystems[0] : null;
         }
 
-        UpdatePalmPlacement();
-        UpdateIndexPoke();
+        bool usingEditorPreview = Application.isEditor && previewInEditorWithoutXR &&
+                                  (handSubsystem == null || !handSubsystem.running);
+
+        if (usingEditorPreview && Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame)
+            editorMenuVisible = !editorMenuVisible;
+
+        UpdatePalmPlacement(usingEditorPreview);
+        UpdateIndexPoke(usingEditorPreview);
         UpdateButtonVisuals();
     }
 
@@ -430,7 +443,8 @@ public class MemoryPalmMenu : MonoBehaviour
         TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
         tmp.text = text;
         tmp.fontSize = 14f;
-        tmp.fontStyle = FontStyles.SemiBold;
+        tmp.fontStyle = FontStyles.Normal;
+        tmp.fontWeight = FontWeight.SemiBold;
         tmp.color = ColTextPrimary;
         tmp.alignment = TextAlignmentOptions.Center;
 
@@ -452,11 +466,45 @@ public class MemoryPalmMenu : MonoBehaviour
         return btn;
     }
 
-    private void UpdatePalmPlacement()
+    private void UpdatePalmPlacement(bool usingEditorPreview)
     {
         bool shouldShow = isPinned;
 
-        if (!isPinned && handSubsystem != null && handSubsystem.running && handSubsystem.leftHand.isTracked)
+        if (usingEditorPreview)
+        {
+            shouldShow = isPinned || editorMenuVisible;
+            if (shouldShow && !isPinned && Camera.main != null)
+            {
+                Vector3 targetPos = Camera.main.transform.TransformPoint(editorCameraOffset);
+                Vector3 toPanel = (targetPos - Camera.main.transform.position).normalized;
+                Quaternion targetRot = Quaternion.LookRotation(toPanel, Camera.main.transform.up);
+
+                float t = 1f - Mathf.Exp(-followSmoothness * Time.deltaTime);
+                if (menuCanvas.transform.position == Vector3.zero)
+                {
+                    menuCanvas.transform.SetPositionAndRotation(targetPos, targetRot);
+                }
+                else
+                {
+                    menuCanvas.transform.position = Vector3.Lerp(menuCanvas.transform.position, targetPos, t);
+                    menuCanvas.transform.rotation = Quaternion.Slerp(menuCanvas.transform.rotation, targetRot, t);
+                }
+            }
+            else if (isPinned && Camera.main != null)
+            {
+                Vector3 toPanel = (menuCanvas.transform.position - Camera.main.transform.position).normalized;
+                if (toPanel.sqrMagnitude > 0.001f)
+                {
+                    Quaternion targetRot = Quaternion.LookRotation(toPanel, Vector3.up);
+                    menuCanvas.transform.rotation = Quaternion.Slerp(
+                        menuCanvas.transform.rotation,
+                        targetRot,
+                        1f - Mathf.Exp(-8f * Time.deltaTime)
+                    );
+                }
+            }
+        }
+        else if (!isPinned && handSubsystem != null && handSubsystem.running && handSubsystem.leftHand.isTracked)
         {
             XRHandJoint palm = handSubsystem.leftHand.GetJoint(XRHandJointID.Palm);
             if (palm.TryGetPose(out Pose palmPose) && Camera.main != null)
@@ -498,8 +546,64 @@ public class MemoryPalmMenu : MonoBehaviour
         menuCanvas.gameObject.SetActive(currentAlpha > 0.01f || shouldShow);
     }
 
-    private void UpdateIndexPoke()
+    private void UpdateIndexPoke(bool usingEditorPreview)
     {
+        if (usingEditorPreview)
+        {
+            if (currentAlpha < 0.5f || Camera.main == null || Mouse.current == null)
+            {
+                if (cursorImage != null)
+                    cursorImage.enabled = false;
+                return;
+            }
+
+            Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Plane panelPlane = new Plane(rootRect.forward, rootRect.position);
+            if (!panelPlane.Raycast(ray, out float enter) || enter <= 0f)
+            {
+                if (cursorImage != null)
+                    cursorImage.enabled = false;
+                return;
+            }
+
+            Vector3 hitWorld = ray.GetPoint(enter);
+            Vector3 hitLocal = rootRect.InverseTransformPoint(hitWorld);
+            Rect paddedRect = rootRect.rect;
+            paddedRect.xMin -= 20f;
+            paddedRect.xMax += 20f;
+            paddedRect.yMin -= 20f;
+            paddedRect.yMax += 20f;
+
+            bool insidePanel = paddedRect.Contains(new Vector2(hitLocal.x, hitLocal.y));
+            if (cursorImage != null)
+            {
+                cursorImage.enabled = insidePanel;
+                if (insidePanel)
+                    cursorTransform.localPosition = new Vector3(hitLocal.x, hitLocal.y, -2f);
+            }
+
+            if (!insidePanel)
+                return;
+
+            bool clicked = Mouse.current.leftButton.wasPressedThisFrame && (Time.time - lastTapTime >= tapCooldown);
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                PokeButton btn = buttons[i];
+                Vector3 localInBtn = btn.rect.InverseTransformPoint(hitWorld);
+                if (btn.rect.rect.Contains(new Vector2(localInBtn.x, localInBtn.y)))
+                {
+                    btn.pressAnim = Mathf.Max(btn.pressAnim, 0.3f);
+                    if (clicked)
+                    {
+                        btn.pressAnim = 1f;
+                        lastTapTime = Time.time;
+                        btn.onClick?.Invoke();
+                    }
+                }
+            }
+            return;
+        }
+
         if (currentAlpha < 0.5f || handSubsystem == null || !handSubsystem.running || !handSubsystem.rightHand.isTracked)
         {
             if (cursorImage != null)
