@@ -283,11 +283,10 @@ public class MemoryPalmMenu : MonoBehaviour
         BuildFooterActions(rootRect);
 
         // Right-hand ray pointer dot (ignoreLayout prevents VerticalLayoutGroup from stretching it horizontally)
-        GameObject cursorGo = new GameObject("RayPointerDot");
-        cursorGo.transform.SetParent(rootRect, false);
+        GameObject cursorGo = CreateUIObject("RayPointerDot", rootRect);
         LayoutElement cursorLe = cursorGo.AddComponent<LayoutElement>();
         cursorLe.ignoreLayout = true;
-        RectTransform cursorRect = cursorGo.AddComponent<RectTransform>();
+        RectTransform cursorRect = cursorGo.GetComponent<RectTransform>();
         cursorRect.anchorMin = new Vector2(0.5f, 0.5f);
         cursorRect.anchorMax = new Vector2(0.5f, 0.5f);
         cursorRect.pivot = new Vector2(0.5f, 0.5f);
@@ -1145,9 +1144,8 @@ public class MemoryPalmMenu : MonoBehaviour
 
     private static GameObject CreateUIObject(string name, RectTransform parent)
     {
-        GameObject go = new GameObject(name);
+        GameObject go = new GameObject(name, typeof(RectTransform));
         go.transform.SetParent(parent, false);
-        go.AddComponent<RectTransform>();
         return go;
     }
 
