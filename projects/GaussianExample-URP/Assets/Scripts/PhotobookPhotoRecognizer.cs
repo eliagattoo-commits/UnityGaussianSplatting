@@ -362,7 +362,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             grayMatchBuffer = new byte[dstW * dstH];
         }
 
-        bool flipY = webCam.videoVerticallyFlipped;
+        bool flipY = webCam.videoVerticallyMirrored;
         float xScale = (float)srcW / dstW;
         float yScale = (float)srcH / dstH;
 
