@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "lamp_hum",
+      "flavor": "",
       "kind": "point",
       "volume": 0.25,
       "radius": 0.568,
@@ -24,6 +25,34 @@
       "score": 1.0,
       "photoDistance": 4.01,
       "note": "bedside lamp"
+    },
+    {
+      "label": "room",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.3,
+      "radius": 0.699,
+      "emitters": [
+        {
+          "x": -0.809,
+          "y": -0.5257,
+          "z": 4.0235
+        },
+        {
+          "x": 1.0415,
+          "y": -0.5609,
+          "z": 4.0673
+        }
+      ],
+      "box": [
+        0.1,
+        0.2,
+        0.9,
+        0.8
+      ],
+      "score": 1.0,
+      "photoDistance": 4.19,
+      "note": "quiet room tone"
     }
   ]
 }

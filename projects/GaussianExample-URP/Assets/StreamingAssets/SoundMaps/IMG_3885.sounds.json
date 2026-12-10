@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "sea_waves",
+      "flavor": "",
       "kind": "region",
       "volume": 0.9,
       "radius": 3.333,
@@ -23,10 +24,11 @@
       ],
       "score": 1.0,
       "photoDistance": 30.38,
-      "note": "sea at the horizon"
+      "note": "sea at the horizon, gulls"
     },
     {
       "label": "people_chatter",
+      "flavor": "es",
       "kind": "point",
       "volume": 0.5,
       "radius": 1.019,
@@ -45,10 +47,11 @@
       ],
       "score": 1.0,
       "photoDistance": 7.95,
-      "note": "group sitting on the beach"
+      "note": "group sitting on the beach (Spanish)"
     },
     {
       "label": "city_ambience",
+      "flavor": "seaside",
       "kind": "region",
       "volume": 0.45,
       "radius": 3.333,
@@ -67,7 +70,7 @@
       ],
       "score": 1.0,
       "photoDistance": 32.33,
-      "note": "apartment blocks"
+      "note": "apartment blocks on the promenade"
     }
   ]
 }

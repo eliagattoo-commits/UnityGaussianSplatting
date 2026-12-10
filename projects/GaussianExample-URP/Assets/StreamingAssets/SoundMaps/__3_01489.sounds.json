@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "sea_waves",
+      "flavor": "rough",
       "kind": "region",
       "volume": 1.0,
       "radius": 3.333,
@@ -28,10 +29,11 @@
       ],
       "score": 1.0,
       "photoDistance": 105.53,
-      "note": "rough surf"
+      "note": "rough Atlantic surf"
     },
     {
       "label": "wind",
+      "flavor": "coastal",
       "kind": "region",
       "volume": 0.45,
       "radius": 0.598,
@@ -54,8 +56,9 @@
     },
     {
       "label": "people_chatter",
+      "flavor": "fr",
       "kind": "point",
-      "volume": 0.3,
+      "volume": 0.4,
       "radius": 3.333,
       "emitters": [
         {
@@ -72,10 +75,11 @@
       ],
       "score": 1.0,
       "photoDistance": 33.05,
-      "note": "people on the promenade"
+      "note": "people on the promenade (French)"
     },
     {
       "label": "power_hum",
+      "flavor": "",
       "kind": "point",
       "volume": 0.3,
       "radius": 2.577,
@@ -94,7 +98,7 @@
       ],
       "score": 1.0,
       "photoDistance": 20.56,
-      "note": "power line pole"
+      "note": "power line pole: hum, crackle, wind whistle in the wires"
     }
   ]
 }

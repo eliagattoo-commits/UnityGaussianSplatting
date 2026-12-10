@@ -22,14 +22,37 @@
     },
     {
       "label": "birds",
+      "flavor": "alpine",
       "box": [
         0.05,
         0.62,
         0.55,
         0.8
       ],
+      "volume": 0.5,
+      "note": "alpine choughs and ravens over the rocks"
+    },
+    {
+      "label": "footsteps",
+      "box": [
+        0.18,
+        0.5,
+        0.27,
+        0.66
+      ],
+      "note": "the two hikers on the gravel path"
+    },
+    {
+      "label": "people_chatter",
+      "flavor": "it",
+      "box": [
+        0.18,
+        0.5,
+        0.27,
+        0.66
+      ],
       "volume": 0.35,
-      "note": "meadow birds near the rocks"
+      "note": "hikers talking (Italian)"
     }
   ],
   "IMG_3885.ply": [
@@ -41,27 +64,29 @@
         1.0,
         0.58
       ],
-      "note": "sea at the horizon"
+      "note": "sea at the horizon, gulls"
     },
     {
       "label": "people_chatter",
+      "flavor": "es",
       "box": [
         0.5,
         0.52,
         0.68,
         0.63
       ],
-      "note": "group sitting on the beach"
+      "note": "group sitting on the beach (Spanish)"
     },
     {
       "label": "city_ambience",
+      "flavor": "seaside",
       "box": [
         0.0,
         0.22,
         0.26,
         0.45
       ],
-      "note": "apartment blocks"
+      "note": "apartment blocks on the promenade"
     }
   ],
   "IMG_4537.ply": [
@@ -73,7 +98,7 @@
         1.0,
         0.32
       ],
-      "note": "forest canopy"
+      "note": "forest canopy: blackbird, chaffinch, woodpecker..."
     },
     {
       "label": "cicadas",
@@ -93,7 +118,7 @@
         0.33,
         0.75
       ],
-      "note": "bag in left hand"
+      "note": "bag and bottle in left hand"
     },
     {
       "label": "plastic_rustle",
@@ -119,14 +144,15 @@
     },
     {
       "label": "sea_waves",
+      "flavor": "harbour",
       "box": [
         0.0,
         0.39,
         1.0,
         0.5
       ],
-      "volume": 0.4,
-      "note": "bay far below"
+      "volume": 0.5,
+      "note": "bay far below: ship horns, gulls"
     },
     {
       "label": "city_ambience",
@@ -136,18 +162,31 @@
         0.2,
         0.66
       ],
-      "note": "town below the viewpoint (left of the woman)"
+      "note": "town below: scooters, bells, dogs, swifts"
     },
     {
       "label": "wind",
+      "flavor": "coastal",
       "box": [
         0.0,
         0.0,
         1.0,
         0.3
       ],
-      "volume": 0.3,
+      "volume": 0.35,
       "note": "wind at the top of the rock"
+    },
+    {
+      "label": "people_chatter",
+      "flavor": "en",
+      "box": [
+        0.72,
+        0.62,
+        1.0,
+        0.8
+      ],
+      "volume": 0.35,
+      "note": "tourists at the viewpoint"
     }
   ],
   "IMG_5039.ply": [
@@ -160,6 +199,16 @@
         0.61
       ],
       "note": "bedside lamp"
+    },
+    {
+      "label": "room",
+      "box": [
+        0.1,
+        0.2,
+        0.9,
+        0.8
+      ],
+      "note": "quiet room tone"
     }
   ],
   "IMG_5972.ply": [
@@ -171,7 +220,7 @@
         0.18,
         0.85
       ],
-      "note": "open sea, left"
+      "note": "open sea, gulls"
     },
     {
       "label": "sea_waves",
@@ -183,12 +232,13 @@
       ],
       "volume": 0.6,
       "kind": "point",
-      "note": "waves lapping on the rocks"
+      "note": "waves washing over the rocks"
     }
   ],
   "__3_01489.ply": [
     {
       "label": "sea_waves",
+      "flavor": "rough",
       "box": [
         0.0,
         0.4,
@@ -196,10 +246,11 @@
         0.48
       ],
       "volume": 1.0,
-      "note": "rough surf"
+      "note": "rough Atlantic surf"
     },
     {
       "label": "wind",
+      "flavor": "coastal",
       "box": [
         0.6,
         0.5,
@@ -210,14 +261,15 @@
     },
     {
       "label": "people_chatter",
+      "flavor": "fr",
       "box": [
         0.14,
         0.44,
         0.36,
         0.5
       ],
-      "volume": 0.3,
-      "note": "people on the promenade"
+      "volume": 0.4,
+      "note": "people on the promenade (French)"
     },
     {
       "label": "power_hum",
@@ -227,7 +279,7 @@
         0.65,
         0.42
       ],
-      "note": "power line pole"
+      "note": "power line pole: hum, crackle, wind whistle in the wires"
     }
   ]
 }

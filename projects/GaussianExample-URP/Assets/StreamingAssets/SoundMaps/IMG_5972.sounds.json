@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "sea_waves",
+      "flavor": "",
       "kind": "region",
       "volume": 0.9,
       "radius": 1.431,
@@ -23,10 +24,11 @@
       ],
       "score": 1.0,
       "photoDistance": 24.23,
-      "note": "open sea, left"
+      "note": "open sea, gulls"
     },
     {
       "label": "sea_waves",
+      "flavor": "",
       "kind": "point",
       "volume": 0.6,
       "radius": 0.615,
@@ -45,7 +47,7 @@
       ],
       "score": 1.0,
       "photoDistance": 4.94,
-      "note": "waves lapping on the rocks"
+      "note": "waves washing over the rocks"
     }
   ]
 }

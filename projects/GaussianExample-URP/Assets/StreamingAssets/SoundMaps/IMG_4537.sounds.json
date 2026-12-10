@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "birds",
+      "flavor": "",
       "kind": "region",
       "volume": 0.7,
       "radius": 3.333,
@@ -28,10 +29,11 @@
       ],
       "score": 1.0,
       "photoDistance": 60.45,
-      "note": "forest canopy"
+      "note": "forest canopy: blackbird, chaffinch, woodpecker..."
     },
     {
       "label": "cicadas",
+      "flavor": "",
       "kind": "region",
       "volume": 0.45,
       "radius": 0.691,
@@ -54,6 +56,7 @@
     },
     {
       "label": "plastic_rustle",
+      "flavor": "",
       "kind": "point",
       "volume": 0.4,
       "radius": 0.204,
@@ -72,10 +75,11 @@
       ],
       "score": 1.0,
       "photoDistance": 1.26,
-      "note": "bag in left hand"
+      "note": "bag and bottle in left hand"
     },
     {
       "label": "plastic_rustle",
+      "flavor": "",
       "kind": "point",
       "volume": 0.4,
       "radius": 0.252,

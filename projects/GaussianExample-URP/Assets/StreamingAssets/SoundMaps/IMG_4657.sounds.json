@@ -5,6 +5,7 @@
   "sources": [
     {
       "label": "monkey",
+      "flavor": "",
       "kind": "point",
       "volume": 0.8,
       "radius": 0.341,
@@ -27,8 +28,9 @@
     },
     {
       "label": "sea_waves",
+      "flavor": "harbour",
       "kind": "region",
-      "volume": 0.4,
+      "volume": 0.5,
       "radius": 3.333,
       "emitters": [
         {
@@ -50,10 +52,11 @@
       ],
       "score": 1.0,
       "photoDistance": 80.45,
-      "note": "bay far below"
+      "note": "bay far below: ship horns, gulls"
     },
     {
       "label": "city_ambience",
+      "flavor": "",
       "kind": "region",
       "volume": 0.45,
       "radius": 3.333,
@@ -72,12 +75,13 @@
       ],
       "score": 1.0,
       "photoDistance": 77.48,
-      "note": "town below the viewpoint (left of the woman)"
+      "note": "town below: scooters, bells, dogs, swifts"
     },
     {
       "label": "wind",
+      "flavor": "coastal",
       "kind": "region",
-      "volume": 0.3,
+      "volume": 0.35,
       "radius": 3.333,
       "emitters": [
         {
@@ -100,6 +104,29 @@
       "score": 1.0,
       "photoDistance": 65.56,
       "note": "wind at the top of the rock"
+    },
+    {
+      "label": "people_chatter",
+      "flavor": "en",
+      "kind": "point",
+      "volume": 0.35,
+      "radius": 0.486,
+      "emitters": [
+        {
+          "x": 1.1458,
+          "y": 1.0747,
+          "z": 3.156
+        }
+      ],
+      "box": [
+        0.72,
+        0.62,
+        1.0,
+        0.8
+      ],
+      "score": 1.0,
+      "photoDistance": 3.53,
+      "note": "tourists at the viewpoint"
     }
   ]
 }

@@ -49,6 +49,8 @@ CATEGORIES = {
     "lamp_hum":       {"kind": "point",  "volume": 0.25},
     "power_hum":      {"kind": "point",  "volume": 0.3},
     "fire":           {"kind": "point",  "volume": 0.8},
+    "footsteps":      {"kind": "point",  "volume": 0.6},
+    "room":           {"kind": "region", "volume": 0.3},
     "traffic":        {"kind": "region", "volume": 0.5},
 }
 
@@ -258,7 +260,7 @@ def main():
             emitters = [compress_distance(e, a.knee, a.max_distance) for e in emitters]
             radius = min(radius, a.max_distance / 3)
             sources.append({
-                "label": d["label"], "kind": kind,
+                "label": d["label"], "flavor": d.get("flavor", ""), "kind": kind,
                 "volume": d.get("volume", cat["volume"]),
                 "radius": round(radius, 3),
                 "emitters": [{"x": round(e[0], 4), "y": round(e[1], 4), "z": round(e[2], 4)} for e in emitters],
