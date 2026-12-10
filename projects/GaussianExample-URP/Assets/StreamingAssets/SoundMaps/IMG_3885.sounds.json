@@ -1,0 +1,73 @@
+{
+  "memory": "IMG_3885.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "sea_waves",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 3.0968,
+          "y": 0.2655,
+          "z": 7.8546
+        }
+      ],
+      "box": [
+        0.62,
+        0.5,
+        1.0,
+        0.58
+      ],
+      "score": 1.0,
+      "photoDistance": 30.38,
+      "note": "sea at the horizon"
+    },
+    {
+      "label": "people_chatter",
+      "kind": "point",
+      "volume": 0.5,
+      "radius": 1.019,
+      "emitters": [
+        {
+          "x": 0.5187,
+          "y": 0.5714,
+          "z": 6.1564
+        }
+      ],
+      "box": [
+        0.5,
+        0.52,
+        0.68,
+        0.63
+      ],
+      "score": 1.0,
+      "photoDistance": 7.95,
+      "note": "group sitting on the beach"
+    },
+    {
+      "label": "city_ambience",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -3.7143,
+          "y": -1.2806,
+          "z": 7.5491
+        }
+      ],
+      "box": [
+        0.0,
+        0.22,
+        0.26,
+        0.45
+      ],
+      "score": 1.0,
+      "photoDistance": 32.33,
+      "note": "apartment blocks"
+    }
+  ]
+}

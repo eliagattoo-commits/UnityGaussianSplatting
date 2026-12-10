@@ -1,0 +1,100 @@
+{
+  "memory": "__3_01489.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "sea_waves",
+      "kind": "region",
+      "volume": 1.0,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -1.6548,
+          "y": -0.7806,
+          "z": 9.1236
+        },
+        {
+          "x": 0.8546,
+          "y": -0.8582,
+          "z": 9.2607
+        }
+      ],
+      "box": [
+        0.0,
+        0.4,
+        1.0,
+        0.48
+      ],
+      "score": 1.0,
+      "photoDistance": 105.53,
+      "note": "rough surf"
+    },
+    {
+      "label": "wind",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.598,
+      "emitters": [
+        {
+          "x": 0.9479,
+          "y": 1.5612,
+          "z": 3.9729
+        }
+      ],
+      "box": [
+        0.6,
+        0.5,
+        1.0,
+        0.9
+      ],
+      "score": 1.0,
+      "photoDistance": 4.4,
+      "note": "wind in the dune grass"
+    },
+    {
+      "label": "people_chatter",
+      "kind": "point",
+      "volume": 0.3,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -1.7121,
+          "y": -0.134,
+          "z": 8.3574
+        }
+      ],
+      "box": [
+        0.14,
+        0.44,
+        0.36,
+        0.5
+      ],
+      "score": 1.0,
+      "photoDistance": 33.05,
+      "note": "people on the promenade"
+    },
+    {
+      "label": "power_hum",
+      "kind": "point",
+      "volume": 0.3,
+      "radius": 2.577,
+      "emitters": [
+        {
+          "x": 0.6614,
+          "y": -1.9967,
+          "z": 7.7031
+        }
+      ],
+      "box": [
+        0.57,
+        0.18,
+        0.65,
+        0.42
+      ],
+      "score": 1.0,
+      "photoDistance": 20.56,
+      "note": "power line pole"
+    }
+  ]
+}

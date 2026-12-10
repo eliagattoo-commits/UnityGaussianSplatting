@@ -1,0 +1,233 @@
+{
+  "24A_02281.ply": [
+    {
+      "label": "water_stream",
+      "box": [
+        0.6,
+        0.79,
+        1.0,
+        0.98
+      ],
+      "note": "mountain lake / stream bottom right"
+    },
+    {
+      "label": "wind",
+      "box": [
+        0.0,
+        0.18,
+        1.0,
+        0.45
+      ],
+      "note": "wind over the mountain ridge"
+    },
+    {
+      "label": "birds",
+      "box": [
+        0.05,
+        0.62,
+        0.55,
+        0.8
+      ],
+      "volume": 0.35,
+      "note": "meadow birds near the rocks"
+    }
+  ],
+  "IMG_3885.ply": [
+    {
+      "label": "sea_waves",
+      "box": [
+        0.62,
+        0.5,
+        1.0,
+        0.58
+      ],
+      "note": "sea at the horizon"
+    },
+    {
+      "label": "people_chatter",
+      "box": [
+        0.5,
+        0.52,
+        0.68,
+        0.63
+      ],
+      "note": "group sitting on the beach"
+    },
+    {
+      "label": "city_ambience",
+      "box": [
+        0.0,
+        0.22,
+        0.26,
+        0.45
+      ],
+      "note": "apartment blocks"
+    }
+  ],
+  "IMG_4537.ply": [
+    {
+      "label": "birds",
+      "box": [
+        0.0,
+        0.0,
+        1.0,
+        0.32
+      ],
+      "note": "forest canopy"
+    },
+    {
+      "label": "cicadas",
+      "box": [
+        0.65,
+        0.3,
+        1.0,
+        0.58
+      ],
+      "note": "dry grass hillside"
+    },
+    {
+      "label": "plastic_rustle",
+      "box": [
+        0.0,
+        0.45,
+        0.33,
+        0.75
+      ],
+      "note": "bag in left hand"
+    },
+    {
+      "label": "plastic_rustle",
+      "box": [
+        0.6,
+        0.56,
+        0.98,
+        0.87
+      ],
+      "note": "bag in right hand"
+    }
+  ],
+  "IMG_4657.ply": [
+    {
+      "label": "monkey",
+      "box": [
+        0.66,
+        0.24,
+        0.88,
+        0.46
+      ],
+      "note": "Barbary macaque on the railing"
+    },
+    {
+      "label": "sea_waves",
+      "box": [
+        0.0,
+        0.39,
+        1.0,
+        0.5
+      ],
+      "volume": 0.4,
+      "note": "bay far below"
+    },
+    {
+      "label": "city_ambience",
+      "box": [
+        0.0,
+        0.48,
+        0.2,
+        0.66
+      ],
+      "note": "town below the viewpoint (left of the woman)"
+    },
+    {
+      "label": "wind",
+      "box": [
+        0.0,
+        0.0,
+        1.0,
+        0.3
+      ],
+      "volume": 0.3,
+      "note": "wind at the top of the rock"
+    }
+  ],
+  "IMG_5039.ply": [
+    {
+      "label": "lamp_hum",
+      "box": [
+        0.2,
+        0.54,
+        0.3,
+        0.61
+      ],
+      "note": "bedside lamp"
+    }
+  ],
+  "IMG_5972.ply": [
+    {
+      "label": "sea_waves",
+      "box": [
+        0.0,
+        0.7,
+        0.18,
+        0.85
+      ],
+      "note": "open sea, left"
+    },
+    {
+      "label": "sea_waves",
+      "box": [
+        0.4,
+        0.86,
+        0.82,
+        1.0
+      ],
+      "volume": 0.6,
+      "kind": "point",
+      "note": "waves lapping on the rocks"
+    }
+  ],
+  "__3_01489.ply": [
+    {
+      "label": "sea_waves",
+      "box": [
+        0.0,
+        0.4,
+        1.0,
+        0.48
+      ],
+      "volume": 1.0,
+      "note": "rough surf"
+    },
+    {
+      "label": "wind",
+      "box": [
+        0.6,
+        0.5,
+        1.0,
+        0.9
+      ],
+      "note": "wind in the dune grass"
+    },
+    {
+      "label": "people_chatter",
+      "box": [
+        0.14,
+        0.44,
+        0.36,
+        0.5
+      ],
+      "volume": 0.3,
+      "note": "people on the promenade"
+    },
+    {
+      "label": "power_hum",
+      "box": [
+        0.57,
+        0.18,
+        0.65,
+        0.42
+      ],
+      "note": "power line pole"
+    }
+  ]
+}

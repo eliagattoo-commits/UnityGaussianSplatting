@@ -1,0 +1,100 @@
+{
+  "memory": "IMG_4537.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "birds",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -0.6205,
+          "y": -4.411,
+          "z": 7.9008
+        },
+        {
+          "x": 2.3775,
+          "y": -3.8576,
+          "z": 7.7285
+        }
+      ],
+      "box": [
+        0.0,
+        0.0,
+        1.0,
+        0.32
+      ],
+      "score": 1.0,
+      "photoDistance": 60.45,
+      "note": "forest canopy"
+    },
+    {
+      "label": "cicadas",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.691,
+      "emitters": [
+        {
+          "x": 1.6367,
+          "y": -0.2976,
+          "z": 4.8098
+        }
+      ],
+      "box": [
+        0.65,
+        0.3,
+        1.0,
+        0.58
+      ],
+      "score": 1.0,
+      "photoDistance": 5.4,
+      "note": "dry grass hillside"
+    },
+    {
+      "label": "plastic_rustle",
+      "kind": "point",
+      "volume": 0.4,
+      "radius": 0.204,
+      "emitters": [
+        {
+          "x": -0.3865,
+          "y": 0.1254,
+          "z": 1.1891
+        }
+      ],
+      "box": [
+        0.0,
+        0.45,
+        0.33,
+        0.75
+      ],
+      "score": 1.0,
+      "photoDistance": 1.26,
+      "note": "bag in left hand"
+    },
+    {
+      "label": "plastic_rustle",
+      "kind": "point",
+      "volume": 0.4,
+      "radius": 0.252,
+      "emitters": [
+        {
+          "x": 0.4244,
+          "y": 0.414,
+          "z": 1.4087
+        }
+      ],
+      "box": [
+        0.6,
+        0.56,
+        0.98,
+        0.87
+      ],
+      "score": 1.0,
+      "photoDistance": 1.53,
+      "note": "bag in right hand"
+    }
+  ]
+}

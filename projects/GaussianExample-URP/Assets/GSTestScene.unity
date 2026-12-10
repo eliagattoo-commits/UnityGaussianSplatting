@@ -674,6 +674,7 @@ GameObject:
   - component: {fileID: 1745073167}
   - component: {fileID: 1745073168}
   - component: {fileID: 1745073169}
+  - component: {fileID: 1745073170}
   m_Layer: 0
   m_Name: MLSharp_Reconstruction
   m_TagString: Untagged
@@ -918,6 +919,20 @@ MonoBehaviour:
     sourcePath: IMG_5972.ply
   - displayName: IMG 6512
     sourcePath: IMG_6512.ply
+--- !u!114 &1745073170
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1745073160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 95d7322b6c4e4cb9937f49f0e2afbf43, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LocalizedSoundController
+  splat: {fileID: 1745073161}
+  opacityController: {fileID: 1745073163}
 --- !u!1 &1900000001
 GameObject:
   m_ObjectHideFlags: 0

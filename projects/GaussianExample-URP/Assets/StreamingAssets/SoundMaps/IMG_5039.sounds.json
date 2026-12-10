@@ -1,0 +1,29 @@
+{
+  "memory": "IMG_5039.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "lamp_hum",
+      "kind": "point",
+      "volume": 0.25,
+      "radius": 0.568,
+      "emitters": [
+        {
+          "x": -0.9809,
+          "y": 0.3951,
+          "z": 3.873
+        }
+      ],
+      "box": [
+        0.2,
+        0.54,
+        0.3,
+        0.61
+      ],
+      "score": 1.0,
+      "photoDistance": 4.01,
+      "note": "bedside lamp"
+    }
+  ]
+}

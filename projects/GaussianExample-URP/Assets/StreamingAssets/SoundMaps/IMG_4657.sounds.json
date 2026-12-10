@@ -1,0 +1,105 @@
+{
+  "memory": "IMG_4657.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "monkey",
+      "kind": "point",
+      "volume": 0.8,
+      "radius": 0.341,
+      "emitters": [
+        {
+          "x": 0.698,
+          "y": -0.4551,
+          "z": 2.7609
+        }
+      ],
+      "box": [
+        0.66,
+        0.24,
+        0.88,
+        0.46
+      ],
+      "score": 1.0,
+      "photoDistance": 2.88,
+      "note": "Barbary macaque on the railing"
+    },
+    {
+      "label": "sea_waves",
+      "kind": "region",
+      "volume": 0.4,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -2.8684,
+          "y": -0.5251,
+          "z": 8.7169
+        },
+        {
+          "x": 1.5687,
+          "y": -0.5063,
+          "z": 9.0365
+        }
+      ],
+      "box": [
+        0.0,
+        0.39,
+        1.0,
+        0.5
+      ],
+      "score": 1.0,
+      "photoDistance": 80.45,
+      "note": "bay far below"
+    },
+    {
+      "label": "city_ambience",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -3.395,
+          "y": 0.5806,
+          "z": 8.4965
+        }
+      ],
+      "box": [
+        0.0,
+        0.48,
+        0.2,
+        0.66
+      ],
+      "score": 1.0,
+      "photoDistance": 77.48,
+      "note": "town below the viewpoint (left of the woman)"
+    },
+    {
+      "label": "wind",
+      "kind": "region",
+      "volume": 0.3,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -2.0084,
+          "y": -3.9005,
+          "z": 7.9399
+        },
+        {
+          "x": 2.0334,
+          "y": -3.6834,
+          "z": 8.0338
+        }
+      ],
+      "box": [
+        0.0,
+        0.0,
+        1.0,
+        0.3
+      ],
+      "score": 1.0,
+      "photoDistance": 65.56,
+      "note": "wind at the top of the rock"
+    }
+  ]
+}

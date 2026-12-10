@@ -1,0 +1,51 @@
+{
+  "memory": "IMG_5972.ply",
+  "detector": "manual",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "sea_waves",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 1.431,
+      "emitters": [
+        {
+          "x": -2.4385,
+          "y": 2.6413,
+          "z": 7.3636
+        }
+      ],
+      "box": [
+        0.0,
+        0.7,
+        0.18,
+        0.85
+      ],
+      "score": 1.0,
+      "photoDistance": 24.23,
+      "note": "open sea, left"
+    },
+    {
+      "label": "sea_waves",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 0.615,
+      "emitters": [
+        {
+          "x": 0.3415,
+          "y": 2.186,
+          "z": 4.2462
+        }
+      ],
+      "box": [
+        0.4,
+        0.86,
+        0.82,
+        1.0
+      ],
+      "score": 1.0,
+      "photoDistance": 4.94,
+      "note": "waves lapping on the rocks"
+    }
+  ]
+}
