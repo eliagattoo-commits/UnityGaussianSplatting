@@ -53,6 +53,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private float poseSmoothSpeed = 10f;
     [SerializeField] private float cardHoverBobAmplitude = 0.006f;
     [SerializeField] private float cardHoverBobSpeed = 2.2f;
+    [SerializeField] private float splatSpawnDistanceMeters = 1.25f;
 
     [Header("Selection & Feedback")]
     [SerializeField] private float maxRayDistance = 2.8f;
@@ -1168,8 +1169,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             return;
 
         lastSelectionTime = Time.unscaledTime;
-        Vector3 spawnPos = slot.currentPos;
-        TriggerSelectFeedback(spawnPos, isLeftHand);
+        TriggerSelectFeedback(slot.currentPos, isLeftHand);
 
         // Immediately dissolve/clear the floating copy into the Gaussian Splat.
         slot.visible = false;
@@ -1187,9 +1187,16 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (libraryController == null)
             return;
 
+        Vector3 spawnPos = headCamera != null
+            ? headCamera.transform.position + headCamera.transform.forward * splatSpawnDistanceMeters
+            : slot.currentPos;
+
         Vector3 lookDir = headCamera != null
             ? Vector3.ProjectOnPlane(headCamera.transform.position - spawnPos, Vector3.up)
             : -(slot.currentRot * Vector3.forward);
+
+        if (lookDir.sqrMagnitude < 1e-5f && headCamera != null)
+            lookDir = Vector3.ProjectOnPlane(-headCamera.transform.forward, Vector3.up);
 
         if (lookDir.sqrMagnitude < 1e-5f)
             lookDir = Vector3.forward;
