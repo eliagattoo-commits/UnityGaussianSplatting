@@ -41,9 +41,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     [Header("OpenCV Matching Thresholds")]
     [SerializeField] private int minimumInliers = 12;
-    [SerializeField, Range(0.1f, 0.9f)] private float minimumInlierFraction = 0.25f;
+    [SerializeField, Range(0.02f, 0.9f)] private float minimumInlierFraction = 0.08f;
     [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.78f;
-    [SerializeField] private float reprojectionPixels = 4.5f;
+    [SerializeField] private float reprojectionPixels = 5.0f;
 
     [Header("3D Placement")]
     [SerializeField] private float minTableDepthMeters = 0.22f;
@@ -923,6 +923,22 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         float dist = Mathf.Clamp(physicalWidth / (2f * Mathf.Tan(angleSpanRad * 0.5f)), minTableDepthMeters, maxTableDepthMeters);
 
         Vector3 roughCenter = snapshotCamPos + rayCenter * dist;
+
+        // If the viewer is looking nearly horizontally (e.g. wall or computer screen),
+        // orient the fallback frame to face the camera upright instead of snapping flat.
+        if (Mathf.Abs(rayCenter.y) < 0.35f)
+        {
+            Vector3 toCam = (snapshotCamPos - roughCenter).normalized;
+            if (toCam.sqrMagnitude < 1e-5f)
+                toCam = -(snapshotCamRot * Vector3.forward);
+            Vector3 camUp = Vector3.ProjectOnPlane(Vector3.up, toCam);
+            if (camUp.sqrMagnitude < 1e-5f)
+                camUp = snapshotCamRot * Vector3.up;
+            worldPos = roughCenter + toCam * 0.002f;
+            worldRot = Quaternion.LookRotation(-toCam, camUp.normalized);
+            return true;
+        }
+
         float tableY = roughCenter.y;
 
         Vector3 pBL = IntersectRayHorizontalPlane(snapshotCamPos, rBL, tableY, roughCenter + Vector3.left * 0.05f);
@@ -1007,7 +1023,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             else if (isActiveMemory)
                 borderColor = new Color(0.75f, 0.92f, 1f, 0.95f);
             else
-                borderColor = new Color(1f, 1f, 1f, 0.65f * pulse);
+                borderColor = new Color(1f, 1f, 1f, 0.85f * pulse);
 
             slot.borderImage.color = borderColor;
 
@@ -1255,8 +1271,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         RectTransform borderRect = borderGo.GetComponent<RectTransform>();
         borderRect.anchorMin = Vector2.zero;
         borderRect.anchorMax = Vector2.one;
-        borderRect.offsetMin = new Vector2(-4f, -4f);
-        borderRect.offsetMax = new Vector2(4f, 4f);
+        borderRect.offsetMin = new Vector2(-6f, -6f);
+        borderRect.offsetMax = new Vector2(6f, 6f);
 
         Image borderImg = borderGo.AddComponent<Image>();
         borderImg.sprite = roundedBorderSprite;
@@ -1479,7 +1495,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private void CreateOverlayAssets()
     {
-        roundedBorderSprite = CreateHollowRoundedBorderSprite(64, 16, 4);
+        roundedBorderSprite = CreateHollowRoundedBorderSprite(64, 16, 6);
         pillBgSprite = CreateSolidRoundedSprite(48, 12);
         cursorRingSprite = CreateRingCursorSprite(64);
     }

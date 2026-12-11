@@ -56,7 +56,7 @@ bool IsValidConvexQuad(const std::vector<cv::Point2f>& pts, int frameW, int fram
         }
         const float u = p.x * invW;
         const float v = p.y * invH;
-        if (u < -0.35f || u > 1.35f || v < -0.35f || v > 1.35f) {
+        if (u < -0.75f || u > 1.75f || v < -0.75f || v > 1.75f) {
             return false;
         }
     }
@@ -89,7 +89,7 @@ bool IsValidConvexQuad(const std::vector<cv::Point2f>& pts, int frameW, int fram
     const double quadArea = 0.5 * std::abs(area2);
     const double frameArea = static_cast<double>(frameW) * static_cast<double>(frameH);
     const double areaRatio = quadArea / std::max(1.0, frameArea);
-    return areaRatio >= 0.003 && areaRatio <= 1.5;
+    return areaRatio >= 0.002 && areaRatio <= 2.5;
 }
 
 bool ComputePoseIPPE(
@@ -299,7 +299,7 @@ struct Matcher {
 
         std::vector<cv::Point2f> coverage;
         cv::convexHull(consistent, coverage);
-        if (cv::contourArea(coverage) < 0.02 * static_cast<double>(reference.size.area())) {
+        if (cv::contourArea(coverage) < 0.012 * static_cast<double>(reference.size.area())) {
             return false;
         }
 
