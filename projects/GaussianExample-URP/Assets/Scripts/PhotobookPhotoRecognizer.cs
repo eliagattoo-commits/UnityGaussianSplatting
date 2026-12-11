@@ -31,18 +31,18 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private Camera headCamera;
 
     [Header("Camera & Matching")]
-    [SerializeField] private int requestedCameraWidth = 960;
-    [SerializeField] private int requestedCameraHeight = 720;
+    [SerializeField] private int requestedCameraWidth = 1280;
+    [SerializeField] private int requestedCameraHeight = 960;
     [SerializeField] private float recognitionIntervalSeconds = 0.22f;
     [SerializeField] private float cameraHorizontalFovDeg = 88f;
     [SerializeField] private float trackingTimeoutSeconds = 2.6f;
     [SerializeField, Range(1, 5)] private int framesToConfirm = 2;
 
     [Header("OpenCV Matching Thresholds")]
-    [SerializeField] private int minimumInliers = 15;
-    [SerializeField, Range(0.1f, 0.9f)] private float minimumInlierFraction = 0.40f;
-    [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.75f;
-    [SerializeField] private float reprojectionPixels = 3.5f;
+    [SerializeField] private int minimumInliers = 12;
+    [SerializeField, Range(0.1f, 0.9f)] private float minimumInlierFraction = 0.25f;
+    [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.78f;
+    [SerializeField] private float reprojectionPixels = 4.5f;
 
     [Header("3D Placement")]
     [SerializeField] private float minTableDepthMeters = 0.22f;
@@ -343,25 +343,22 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     {
         permissionCoroutineRunning = true;
 #if UNITY_ANDROID && !UNITY_EDITOR
-        string[] required = { "android.permission.CAMERA", "horizonos.permission.HEADSET_CAMERA" };
-        bool missing = false;
-        for (int i = 0; i < required.Length; i++)
-        {
-            if (!Permission.HasUserAuthorizedPermission(required[i]))
-            {
-                missing = true;
-                Permission.RequestUserPermission(required[i]);
-            }
-        }
+        const string headsetPerm = "horizonos.permission.HEADSET_CAMERA";
+        const string androidCamPerm = "android.permission.CAMERA";
 
-        if (missing)
+        var missingPerms = new List<string>(2);
+        if (!Permission.HasUserAuthorizedPermission(headsetPerm))
+            missingPerms.Add(headsetPerm);
+        if (!Permission.HasUserAuthorizedPermission(androidCamPerm))
+            missingPerms.Add(androidCamPerm);
+
+        if (missingPerms.Count > 0)
         {
+            Permission.RequestUserPermissions(missingPerms.ToArray());
             float waited = 0f;
-            while (waited < 12f)
+            while (waited < 15f)
             {
-                bool hasAny = Permission.HasUserAuthorizedPermission("horizonos.permission.HEADSET_CAMERA") &&
-                              Permission.HasUserAuthorizedPermission("android.permission.CAMERA");
-                if (hasAny)
+                if (Permission.HasUserAuthorizedPermission(headsetPerm))
                     break;
 
                 waited += 0.25f;
@@ -369,12 +366,11 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             }
         }
 
-        permissionsReady = Permission.HasUserAuthorizedPermission("horizonos.permission.HEADSET_CAMERA") ||
-                           Permission.HasUserAuthorizedPermission("android.permission.CAMERA");
+        permissionsReady = Permission.HasUserAuthorizedPermission(headsetPerm);
         if (!permissionsReady)
         {
-            Debug.LogWarning("[PhotobookPhotoRecognizer] Camera permission not granted; photobook recognition paused.");
-            DiagnosticStatus = "Camera permission required";
+            Debug.LogWarning("[PhotobookPhotoRecognizer] horizonos.permission.HEADSET_CAMERA not granted; photobook recognition paused.");
+            DiagnosticStatus = "Headset camera permission required";
         }
 #else
         permissionsReady = true;
@@ -485,7 +481,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 continue;
 
             string uri = BuildStreamingAssetsUri(entry.referenceImagePath);
-            using UnityWebRequest req = UnityWebRequestTexture.GetTexture(uri, true);
+            using UnityWebRequest req = UnityWebRequest.Get(uri);
             yield return req.SendWebRequest();
 
             if (req.result != UnityWebRequest.Result.Success)
@@ -494,32 +490,50 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 continue;
             }
 
-            Texture2D tex = DownloadHandlerTexture.GetContent(req);
-            if (tex == null)
+            byte[] rawBytes = req.downloadHandler.data;
+            if (rawBytes == null || rawBytes.Length == 0)
                 continue;
+
+            int exifOrientation = ReadJpegExifOrientation(rawBytes);
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!tex.LoadImage(rawBytes, false))
+            {
+                Destroy(tex);
+                Debug.LogWarning($"[PhotobookPhotoRecognizer] Could not decode reference '{entry.referenceImagePath}'.");
+                continue;
+            }
 
             int maxDim = nativeMatcher != null ? 800 : 420;
             byte[] gray = ExtractGrayscaleFromTexture(
                 tex,
                 maxDim,
-                topDown: nativeMatcher != null,
+                topDown: true,
                 out int rw,
                 out int rh);
             Destroy(tex);
+
+            if (gray != null && exifOrientation != 1)
+                gray = RotateGrayscaleExif(gray, ref rw, ref rh, exifOrientation);
 
             bool added = false;
             if (gray != null)
             {
                 if (nativeMatcher != null)
+                {
                     added = nativeMatcher.AddReferenceGray(i, gray, rw, rh, entry.physicalWidthMeters);
+                }
                 else
-                    added = fallbackMatcher.RegisterReference(i, gray, rw, rh, entry.physicalWidthMeters);
+                {
+                    byte[] bottomUp = FlipVertical(gray, rw, rh);
+                    added = fallbackMatcher.RegisterReference(i, bottomUp, rw, rh, entry.physicalWidthMeters);
+                }
             }
 
             if (added)
             {
                 EnsureSlot(i, entry, (float)rw / rh);
                 registered++;
+                Debug.Log($"[PhotobookPhotoRecognizer] Registered ref[{i}] '{entry.displayName}' ({rw}x{rh}, exif={exifOrientation}).");
             }
         }
 
@@ -1132,15 +1146,16 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 visibleCount++;
         }
 
+        string backend = nativeMatcher != null ? "CV" : "C#";
         string camLabel = cameraSource.IsRunning && cameraSource.FrameWidth > 0
-            ? $"Live {cameraSource.FrameWidth}×{cameraSource.FrameHeight}"
+            ? $"{cameraSource.FrameWidth}×{cameraSource.FrameHeight} #{cameraSource.FrameSequence}"
             : cameraSource.Status;
 
         string matchLabel = visibleCount > 0
             ? $"{visibleCount} tracked"
-            : $"{lastBestInliers} inliers";
+            : $"{lastBestInliers} inl";
 
-        DiagnosticStatus = $"{camLabel} · {RegisteredReferenceCount} ref · {matchLabel}";
+        DiagnosticStatus = $"{backend} · {camLabel} · {RegisteredReferenceCount}r · {matchLabel}";
     }
 
     private TrackedPhotoSlot EnsureSlot(int memoryIndex, MemoryLibraryController.MemoryEntry entry, float aspectRatio)
@@ -1483,6 +1498,139 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         for (int y = 0; y < h; y++)
             Buffer.BlockCopy(src, (h - 1 - y) * w, dst, y * w, w);
         return dst;
+    }
+
+    private static int ReadJpegExifOrientation(byte[] data)
+    {
+        if (data == null || data.Length < 12 || data[0] != 0xFF || data[1] != 0xD8)
+            return 1;
+
+        int pos = 2;
+        while (pos + 3 < data.Length)
+        {
+            if (data[pos] != 0xFF)
+                break;
+
+            byte marker = data[pos + 1];
+            if (marker == 0xD9 || marker == 0xDA)
+                break;
+
+            if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
+            {
+                pos += 2;
+                continue;
+            }
+
+            int segLen = (data[pos + 2] << 8) | data[pos + 3];
+            if (segLen < 2 || pos + 2 + segLen > data.Length)
+                break;
+
+            if (marker == 0xE1 && segLen >= 16 &&
+                data[pos + 4] == (byte)'E' && data[pos + 5] == (byte)'x' &&
+                data[pos + 6] == (byte)'i' && data[pos + 7] == (byte)'f' &&
+                data[pos + 8] == 0 && data[pos + 9] == 0)
+            {
+                int tiff = pos + 10;
+                int tiffEnd = pos + 2 + segLen;
+                if (tiff + 8 > tiffEnd)
+                    return 1;
+
+                bool littleEndian = data[tiff] == (byte)'I' && data[tiff + 1] == (byte)'I';
+                bool bigEndian = data[tiff] == (byte)'M' && data[tiff + 1] == (byte)'M';
+                if (!littleEndian && !bigEndian)
+                    return 1;
+
+                ushort ReadU16(int o) => littleEndian
+                    ? (ushort)(data[o] | (data[o + 1] << 8))
+                    : (ushort)((data[o] << 8) | data[o + 1]);
+
+                uint ReadU32(int o) => littleEndian
+                    ? (uint)(data[o] | (data[o + 1] << 8) | (data[o + 2] << 16) | (data[o + 3] << 24))
+                    : (uint)((data[o] << 24) | (data[o + 1] << 16) | (data[o + 2] << 8) | data[o + 3]);
+
+                uint ifdOffset = ReadU32(tiff + 4);
+                int ifdPos = tiff + (int)ifdOffset;
+                if (ifdOffset > int.MaxValue || ifdPos + 2 > tiffEnd)
+                    return 1;
+
+                int entryCount = ReadU16(ifdPos);
+                int entriesStart = ifdPos + 2;
+                for (int e = 0; e < entryCount; e++)
+                {
+                    int entryPos = entriesStart + e * 12;
+                    if (entryPos + 12 > tiffEnd)
+                        break;
+
+                    ushort tag = ReadU16(entryPos);
+                    if (tag == 0x0112)
+                    {
+                        int val = ReadU16(entryPos + 8);
+                        return (val == 3 || val == 6 || val == 8) ? val : 1;
+                    }
+                }
+                return 1;
+            }
+
+            pos += 2 + segLen;
+        }
+
+        return 1;
+    }
+
+    private static byte[] RotateGrayscaleExif(byte[] src, ref int w, ref int h, int orientation)
+    {
+        if (src == null || w <= 0 || h <= 0)
+            return src;
+
+        if (orientation == 3)
+        {
+            byte[] dst = new byte[src.Length];
+            for (int y = 0; y < h; y++)
+            {
+                int srcRow = y * w;
+                int dstRow = (h - 1 - y) * w;
+                for (int x = 0; x < w; x++)
+                    dst[dstRow + (w - 1 - x)] = src[srcRow + x];
+            }
+            return dst;
+        }
+
+        if (orientation == 6)
+        {
+            // 90 deg clockwise
+            int newW = h;
+            int newH = w;
+            byte[] dst = new byte[src.Length];
+            for (int y = 0; y < h; y++)
+            {
+                int srcRow = y * w;
+                int dstCol = newW - 1 - y;
+                for (int x = 0; x < w; x++)
+                    dst[x * newW + dstCol] = src[srcRow + x];
+            }
+            w = newW;
+            h = newH;
+            return dst;
+        }
+
+        if (orientation == 8)
+        {
+            // 90 deg counter-clockwise
+            int newW = h;
+            int newH = w;
+            byte[] dst = new byte[src.Length];
+            for (int y = 0; y < h; y++)
+            {
+                int srcRow = y * w;
+                for (int x = 0; x < w; x++)
+                    dst[(newH - 1 - x) * newW + y] = src[srcRow + x];
+            }
+            w = newW;
+            h = newH;
+            return dst;
+        }
+
+        return src;
     }
 
     private static Sprite CreateHollowRoundedBorderSprite(int size, int cornerRadius, int thickness)

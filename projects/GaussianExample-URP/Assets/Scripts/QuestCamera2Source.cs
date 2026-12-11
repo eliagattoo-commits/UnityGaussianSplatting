@@ -14,6 +14,7 @@ public sealed class QuestCamera2Source : IDisposable
     public bool HasExtrinsics { get; private set; }
     public int FrameWidth { get; private set; }
     public int FrameHeight { get; private set; }
+    public long FrameSequence { get; private set; }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
     private AndroidJavaObject bridge;
@@ -94,6 +95,7 @@ public sealed class QuestCamera2Source : IDisposable
 
         Buffer.BlockCopy(signedFrame, 0, reusableFrameBuffer, 0, expectedBytes);
         lastSequence = currentSeq;
+        FrameSequence = currentSeq;
         grayTopDown = reusableFrameBuffer;
         width = FrameWidth;
         height = FrameHeight;
@@ -161,6 +163,7 @@ public sealed class QuestCamera2Source : IDisposable
         Status = bridge.Call<string>("getStatus") ?? "Unknown";
         FrameWidth = bridge.Call<int>("getFrameWidth");
         FrameHeight = bridge.Call<int>("getFrameHeight");
+        FrameSequence = bridge.Call<long>("getFrameSequence");
 
         if (Time.unscaledTime >= nextMetaPollTime || (!HasIntrinsics && IsRunning))
         {

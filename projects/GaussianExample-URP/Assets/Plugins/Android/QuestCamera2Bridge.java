@@ -15,6 +15,7 @@ import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
@@ -47,8 +48,8 @@ public final class QuestCamera2Bridge {
     private ImageReader imageReader;
 
     private String selectedCameraId;
-    private int requestedWidth = 960;
-    private int requestedHeight = 720;
+    private int requestedWidth = 1280;
+    private int requestedHeight = 960;
     private int frameWidth;
     private int frameHeight;
 
@@ -243,7 +244,10 @@ public final class QuestCamera2Bridge {
     private static boolean hasCameraPermission(Activity activity) {
         boolean hasHeadset = activity.checkSelfPermission(PERMISSION_HEADSET_CAMERA) == PackageManager.PERMISSION_GRANTED;
         boolean hasCamera = activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
-        return hasHeadset || hasCamera;
+        String mfr = Build.MANUFACTURER != null ? Build.MANUFACTURER : "";
+        boolean isMetaDevice = mfr.equalsIgnoreCase("Oculus") || mfr.equalsIgnoreCase("Meta");
+        Log.i(TAG, "Permissions check: HEADSET_CAMERA=" + hasHeadset + ", CAMERA=" + hasCamera + ", manufacturer=" + mfr);
+        return isMetaDevice ? hasHeadset : (hasHeadset || hasCamera);
     }
 
     private String selectBestCameraId(CameraManager manager) throws CameraAccessException {
@@ -252,6 +256,7 @@ public final class QuestCamera2Bridge {
             return null;
         }
 
+        String pos0Passthrough = null;
         String anyPassthrough = null;
         String anyBack = null;
 
@@ -259,28 +264,26 @@ public final class QuestCamera2Bridge {
             CameraCharacteristics chars = manager.getCameraCharacteristics(id);
             Integer source = readVendorInt(chars, KEY_CAMERA_SOURCE);
             Integer position = readVendorInt(chars, KEY_CAMERA_POSITION);
+            Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
+            Log.i(TAG, "Camera id=" + id + " source=" + source + " position=" + position + " facing=" + facing);
+
             if (source != null && source == 0) {
-                if (position != null && position == 0) {
-                    return id;
+                if (position != null && position == 0 && pos0Passthrough == null) {
+                    pos0Passthrough = id;
                 }
                 if (anyPassthrough == null) {
                     anyPassthrough = id;
                 }
             }
 
-            Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
             if (anyBack == null && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
                 anyBack = id;
             }
         }
 
-        if (anyPassthrough != null) {
-            return anyPassthrough;
-        }
-        if (anyBack != null) {
-            return anyBack;
-        }
-        return ids[0];
+        String chosen = pos0Passthrough != null ? pos0Passthrough : (anyPassthrough != null ? anyPassthrough : (anyBack != null ? anyBack : ids[0]));
+        Log.i(TAG, "Selected camera id=" + chosen);
+        return chosen;
     }
 
     private static Integer readVendorInt(CameraCharacteristics chars, String keyName) {
@@ -299,6 +302,9 @@ public final class QuestCamera2Bridge {
                 }
                 if (val instanceof Byte) {
                     return ((Byte) val).intValue();
+                }
+                if (val instanceof byte[] && ((byte[]) val).length > 0) {
+                    return ((byte[]) val)[0] & 0xFF;
                 }
             }
         }
@@ -475,6 +481,7 @@ public final class QuestCamera2Bridge {
             int pixelStride = yPlane.getPixelStride();
 
             if (pixelStride == 1 && rowStride == w) {
+                buf.rewind();
                 buf.get(backBuffer, 0, w * h);
             } else if (pixelStride == 1) {
                 for (int y = 0; y < h; y++) {
@@ -491,11 +498,16 @@ public final class QuestCamera2Bridge {
                 }
             }
 
+            long seq;
             synchronized (frameLock) {
                 byte[] tmp = frontBuffer;
                 frontBuffer = backBuffer;
                 backBuffer = tmp;
                 frameSequence++;
+                seq = frameSequence;
+            }
+            if (seq == 1L) {
+                Log.i(TAG, "First Camera2 frame received: " + w + "x" + h);
             }
         } catch (Exception e) {
             Log.w(TAG, "Frame read exception", e);
