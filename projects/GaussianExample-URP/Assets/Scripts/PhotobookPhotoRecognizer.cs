@@ -149,6 +149,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private XRHandSubsystem handSubsystem;
     private float nextSubsystemPollTime;
+    private MemoryPalmMenu palmMenu;
 
     private Sprite roundedBorderSprite;
     private Sprite pillBgSprite;
@@ -309,6 +310,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         if (headCamera == null)
             headCamera = Camera.main;
+
+        if (palmMenu == null)
+            palmMenu = FindFirstObjectByType<MemoryPalmMenu>(FindObjectsInactive.Include);
     }
 
     private void HandleLibraryUpdated()
@@ -1054,9 +1058,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private void UpdatePhotoSelection()
     {
-        if (!IsScanningActive)
+        if (!IsScanningActive || (palmMenu != null && palmMenu.IsInteractingWithMenu))
         {
             IsInteractingWithPhoto = false;
+            hoveredMemoryIndex = -1;
             UpdateRayCursor(false, Vector3.zero, Quaternion.identity, false);
             return;
         }
@@ -1127,7 +1132,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         ref bool fingerArmed,
         ref bool nearPhotoFlag)
     {
-        Vector3 local = slot.root.transform.InverseTransformPoint(fingerWorldPos);
+        Transform t = slot.root.transform;
+        Vector3 local = Quaternion.Inverse(t.rotation) * (fingerWorldPos - t.position);
         float halfW = slot.physicalWidthMeters * 0.5f + tapPlanarMarginMeters;
         float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + tapPlanarMarginMeters;
 
@@ -1169,10 +1175,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             return false;
 
         Vector3 point = ray.origin + ray.direction * enter;
-        Vector3 local = t.InverseTransformPoint(point);
+        Vector3 local = Quaternion.Inverse(t.rotation) * (point - t.position);
 
-        float halfW = slot.physicalWidthMeters * 0.5f + 0.01f;
-        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + 0.01f;
+        float halfW = slot.physicalWidthMeters * 0.5f + 0.025f;
+        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + 0.025f;
         if (Mathf.Abs(local.x) > halfW || Mathf.Abs(local.y) > halfH)
             return false;
 
