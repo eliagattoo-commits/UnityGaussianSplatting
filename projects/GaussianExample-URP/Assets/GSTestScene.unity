@@ -468,6 +468,8 @@ MonoBehaviour:
   arSession: {fileID: 0}
   arCameraManager: {fileID: 0}
   arInputManager: {fileID: 0}
+  autoCreateHandSilhouette: 1
+  autoCreatePhotobookRecognizer: 1
 --- !u!114 &1363354113
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -871,6 +873,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MemoryHandTransformController
   targetTransform: {fileID: 0}
   xrOrigin: {fileID: 0}
+  palmMenu: {fileID: 0}
+  photobookRecognizer: {fileID: 0}
   pinchStartDistance: 0.032
   pinchReleaseDistance: 0.05
   minScale: 0.2
@@ -918,7 +922,7 @@ MonoBehaviour:
     physicalWidthMeters: 0.18
   - displayName: IMG 5039
     sourcePath: IMG_5039.ply
-    referenceImagePath: 
+    referenceImagePath: IMG_5039.jpeg
     physicalWidthMeters: 0.18
   - displayName: IMG 5972
     sourcePath: IMG_5972.ply
@@ -977,17 +981,32 @@ MonoBehaviour:
   transformController: {fileID: 0}
   opacityController: {fileID: 0}
   materialisationController: {fileID: 0}
+  photobookRecognizer: {fileID: 0}
   xrOrigin: {fileID: 0}
   palmOffset: {x: 0, y: 0.095, z: 0.03}
   panelScale: 0.00055
   palmFacingThreshold: 0.35
+  palmGraceDuration: 0.35
   followSmoothness: 14
   fadeSpeed: 10
-  hoverDepth: 0.055
-  pokeDepth: 0.022
+  maxRayDistance: 1.6
+  raySmoothing: 18
+  pinchStartDistance: 0.032
+  pinchReleaseDistance: 0.05
+  showRayBeam: 0
+  rayColorIdle: {r: 1, g: 1, b: 1, a: 0.35}
+  rayColorHover: {r: 1, g: 1, b: 1, a: 0.85}
   tapCooldown: 0.35
+  enableHaptics: 1
+  hoverHapticAmplitude: 0.12
+  hoverHapticDuration: 0.015
+  selectHapticAmplitude: 0.38
+  selectHapticDuration: 0.045
+  enableTactileClickAudio: 1
+  clickAudioVolume: 0.45
   previewInEditorWithoutXR: 1
   editorCameraOffset: {x: -0.14, y: -0.04, z: 0.48}
+  memoriesPerPage: 5
 --- !u!1 &2027052243 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 1717954561962503725, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}

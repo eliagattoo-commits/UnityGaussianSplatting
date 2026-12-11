@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading.Tasks;
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -16,32 +15,41 @@ using UnityEngine.Android;
 
 /// <summary>
 /// Standalone Meta Quest 3 photobook recognizer:
-/// captures headset camera frames via WebCamTexture, runs pure-C# FAST+rBRIEF+RANSAC
-/// matching against reference images in StreamingAssets, highlights recognized printed
-/// photos with a minimal white glowing frame + ring cursor, and opens the corresponding
-/// .ply memory above the photobook via right-hand ray+pinch or direct index-finger tap.
+/// captures headset camera frames via native Android Camera2 (QuestCamera2Source),
+/// runs native OpenCV 4.12.0 ORB + RANSAC + solvePnP(IPPE) multi-target matching
+/// (with pure-C# fallback in Editor when native library is unavailable), highlights
+/// recognized printed photos in full 6-DoF (with gentle horizontal snap), and opens
+/// the corresponding .ply memory above the photobook via right-hand ray+pinch or direct fingertip tap.
 /// </summary>
 [DisallowMultipleComponent]
 public class PhotobookPhotoRecognizer : MonoBehaviour
 {
     [Header("References")]
     [SerializeField] private MemoryLibraryController libraryController;
+    [SerializeField] private MixedRealityPassthroughSetup passthroughSetup;
     [SerializeField] private Transform xrOrigin;
     [SerializeField] private Camera headCamera;
 
     [Header("Camera & Matching")]
-    [SerializeField] private int requestedCameraWidth = 1280;
-    [SerializeField] private int requestedCameraHeight = 960;
-    [SerializeField] private int matcherFrameWidth = 480;
-    [SerializeField] private int referenceMaxDimension = 420;
+    [SerializeField] private int requestedCameraWidth = 960;
+    [SerializeField] private int requestedCameraHeight = 720;
     [SerializeField] private float recognitionIntervalSeconds = 0.22f;
     [SerializeField] private float cameraHorizontalFovDeg = 88f;
     [SerializeField] private float trackingTimeoutSeconds = 2.6f;
+    [SerializeField, Range(1, 5)] private int framesToConfirm = 2;
+
+    [Header("OpenCV Matching Thresholds")]
+    [SerializeField] private int minimumInliers = 15;
+    [SerializeField, Range(0.1f, 0.9f)] private float minimumInlierFraction = 0.40f;
+    [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.75f;
+    [SerializeField] private float reprojectionPixels = 3.5f;
 
     [Header("3D Placement")]
-    [SerializeField] private float minTableDepthMeters = 0.28f;
-    [SerializeField] private float maxTableDepthMeters = 1.65f;
+    [SerializeField] private float minTableDepthMeters = 0.22f;
+    [SerializeField] private float maxTableDepthMeters = 2.2f;
     [SerializeField] private float poseSmoothSpeed = 12f;
+    [SerializeField] private float horizontalSnapAngleDeg = 25f;
+    [SerializeField] private float horizontalFullSnapDeg = 15f;
     [SerializeField] private float splatElevationMeters = 0.28f;
     [SerializeField] private float splatForwardOffsetMeters = 0.08f;
 
@@ -56,12 +64,31 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float selectHapticAmplitude = 0.6f;
     [SerializeField] private float selectHapticDuration = 0.045f;
 
+    private struct UnifiedDetection
+    {
+        public int memoryIndex;
+        public int inliers;
+        public float aspectRatio;
+        public float physicalWidthMeters;
+        public bool hasPose;
+        public Vector3 tvecOpenCV;
+        public Matrix4x4 rotOpenCV;
+        public Vector2[] cornersTopDownUV; // TL, TR, BR, BL in [0..1]
+    }
+
+    private struct MatchTaskOutput
+    {
+        public List<UnifiedDetection> detections;
+        public int bestRawInliers;
+    }
+
     private class TrackedPhotoSlot
     {
         public int memoryIndex;
         public string displayName;
         public float physicalWidthMeters;
         public float aspectRatio;
+        public int confirmStreak;
         public float lastSeenTime;
         public bool visible;
         public bool hoveredByRay;
@@ -81,25 +108,32 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         public TextMeshProUGUI labelText;
     }
 
-    private readonly PhotobookFeatureMatcher matcher = new PhotobookFeatureMatcher();
+    private NativePhotoOpenCV nativeMatcher;
+    private readonly PhotobookFeatureMatcher fallbackMatcher = new PhotobookFeatureMatcher();
+    private readonly QuestCamera2Source cameraSource = new QuestCamera2Source();
     private readonly Dictionary<int, TrackedPhotoSlot> slotsByMemoryIndex = new();
     private readonly List<XRHandSubsystem> handSubsystems = new();
     private readonly List<UnityEngine.XR.InputDevice> inputDevices = new();
+    private readonly NativePhotoOpenCV.NativePhotoDetection[] nativeDetectionBuffer = new NativePhotoOpenCV.NativePhotoDetection[8];
 
-    private WebCamTexture webCam;
-    private Color32[] rawCamPixels;
-    private byte[] grayMatchBuffer;
-    private int matchBufferW;
-    private int matchBufferH;
-
-    private Task<List<PhotobookFeatureMatcher.DetectionResult>> activeMatchTask;
+    private Task<MatchTaskOutput> activeMatchTask;
     private Vector3 snapshotCamPos;
     private Quaternion snapshotCamRot;
+    private float snapshotFx;
+    private float snapshotFy;
+    private float snapshotCx;
+    private float snapshotCy;
+    private int snapshotFrameW;
+    private int snapshotFrameH;
+
     private float lastMatchDispatchTime;
     private float lastSelectionTime = -10f;
+    private int lastBestInliers;
     private bool permissionsReady;
-    private bool cameraStarted;
+    private bool permissionCoroutineRunning;
     private bool referencesLoaded;
+    private bool userScanEnabled = true;
+    private bool cameraPausedByLifecycle = true;
     private bool prevRightPinch;
     private int hoveredMemoryIndex = -1;
 
@@ -122,9 +156,16 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     /// </summary>
     public bool IsInteractingWithPhoto { get; private set; }
 
+    public string DiagnosticStatus { get; private set; } = "Initializing…";
+    public bool IsScanningActive { get; private set; }
+    public bool IsUserScanEnabled => userScanEnabled;
+    public bool HasCameraPermission => permissionsReady;
+    public int RegisteredReferenceCount { get; private set; }
+
     private void Awake()
     {
         ResolveReferences();
+        InitMatcherBackend();
         CreateOverlayAssets();
         CreateSpatialAudio();
         CreateRayCursor();
@@ -133,13 +174,21 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private void OnEnable()
     {
         if (libraryController != null)
+        {
             libraryController.OnLibraryUpdated += HandleLibraryUpdated;
+            libraryController.OnMemoryChanged += HandleMemoryChanged;
+            libraryController.OnMemoryClosed += HandleMemoryClosed;
+        }
     }
 
     private void OnDisable()
     {
         if (libraryController != null)
+        {
             libraryController.OnLibraryUpdated -= HandleLibraryUpdated;
+            libraryController.OnMemoryChanged -= HandleMemoryChanged;
+            libraryController.OnMemoryClosed -= HandleMemoryClosed;
+        }
     }
 
     private void Start()
@@ -151,21 +200,48 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     {
         ResolveReferences();
         RefreshHandSubsystem();
+        UpdateScanningLifecycle();
 
         ConsumeCompletedMatchTask();
-        DispatchMatchTaskIfReady();
+        if (IsScanningActive)
+            DispatchMatchTaskIfReady();
+
         UpdateSlotTransformsAndVisibility();
         UpdatePhotoSelection();
+        UpdateDiagnosticStatus();
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused)
+        {
+            cameraSource.Pause();
+            cameraPausedByLifecycle = true;
+        }
+        else if (referencesLoaded && permissionsReady && ShouldScanNow(out _))
+        {
+            cameraSource.Resume(requestedCameraWidth, requestedCameraHeight);
+            cameraPausedByLifecycle = false;
+        }
     }
 
     private void OnDestroy()
     {
-        if (webCam != null)
+        cameraSource.Dispose();
+        if (activeMatchTask != null && !activeMatchTask.IsCompleted && nativeMatcher != null)
         {
-            if (webCam.isPlaying)
-                webCam.Stop();
-            Destroy(webCam);
-            webCam = null;
+            NativePhotoOpenCV engine = nativeMatcher;
+            nativeMatcher = null;
+            _ = activeMatchTask.ContinueWith(task =>
+            {
+                _ = task.Exception;
+                engine.Dispose();
+            }, TaskScheduler.Default);
+        }
+        else
+        {
+            nativeMatcher?.Dispose();
+            nativeMatcher = null;
         }
 
         if (roundedBorderSprite != null) Destroy(roundedBorderSprite.texture);
@@ -175,10 +251,39 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (selectClickClip != null) Destroy(selectClickClip);
     }
 
+    public void SetScanningEnabled(bool enabled)
+    {
+        userScanEnabled = enabled;
+        if (!enabled)
+            ClearVisibleSlots();
+    }
+
+    public void RetryCameraPermission()
+    {
+        if (permissionCoroutineRunning)
+            return;
+
+        StartCoroutine(RetryPermissionAndStartCoroutine());
+    }
+
+    private void InitMatcherBackend()
+    {
+        nativeMatcher = new NativePhotoOpenCV();
+        if (!nativeMatcher.IsAvailable)
+        {
+            Debug.Log($"[PhotobookPhotoRecognizer] Native OpenCV unavailable ({nativeMatcher.UnavailableReason}); using pure-C# fallback.");
+            nativeMatcher.Dispose();
+            nativeMatcher = null;
+        }
+    }
+
     private void ResolveReferences()
     {
         if (libraryController == null)
             libraryController = FindFirstObjectByType<MemoryLibraryController>(FindObjectsInactive.Include);
+
+        if (passthroughSetup == null)
+            passthroughSetup = FindFirstObjectByType<MixedRealityPassthroughSetup>(FindObjectsInactive.Include);
 
         if (xrOrigin == null)
         {
@@ -197,6 +302,17 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             StartCoroutine(LoadReferenceTargetsCoroutine());
     }
 
+    private void HandleMemoryChanged(int _)
+    {
+        if (libraryController != null && libraryController.IsMemoryVisible)
+            ClearVisibleSlots();
+    }
+
+    private void HandleMemoryClosed()
+    {
+        userScanEnabled = true;
+    }
+
     private IEnumerator InitializePipelineCoroutine()
     {
         yield return StartCoroutine(LoadReferenceTargetsCoroutine());
@@ -206,11 +322,26 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (!permissionsReady)
             yield break;
 
-        StartPassthroughWebCam();
+        if (ShouldScanNow(out _))
+        {
+            cameraSource.StartCamera(requestedCameraWidth, requestedCameraHeight);
+            cameraPausedByLifecycle = false;
+        }
+    }
+
+    private IEnumerator RetryPermissionAndStartCoroutine()
+    {
+        yield return StartCoroutine(EnsureQuestCameraPermissionsCoroutine());
+        if (permissionsReady && ShouldScanNow(out _))
+        {
+            cameraSource.StartCamera(requestedCameraWidth, requestedCameraHeight);
+            cameraPausedByLifecycle = false;
+        }
     }
 
     private IEnumerator EnsureQuestCameraPermissionsCoroutine()
     {
+        permissionCoroutineRunning = true;
 #if UNITY_ANDROID && !UNITY_EDITOR
         string[] required = { "android.permission.CAMERA", "horizonos.permission.HEADSET_CAMERA" };
         bool missing = false;
@@ -228,17 +359,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             float waited = 0f;
             while (waited < 12f)
             {
-                bool allGranted = true;
-                for (int i = 0; i < required.Length; i++)
-                {
-                    if (!Permission.HasUserAuthorizedPermission(required[i]))
-                    {
-                        allGranted = false;
-                        break;
-                    }
-                }
-
-                if (allGranted)
+                bool hasAny = Permission.HasUserAuthorizedPermission("horizonos.permission.HEADSET_CAMERA") &&
+                              Permission.HasUserAuthorizedPermission("android.permission.CAMERA");
+                if (hasAny)
                     break;
 
                 waited += 0.25f;
@@ -246,45 +369,99 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             }
         }
 
-        permissionsReady = Permission.HasUserAuthorizedPermission("android.permission.CAMERA");
+        permissionsReady = Permission.HasUserAuthorizedPermission("horizonos.permission.HEADSET_CAMERA") ||
+                           Permission.HasUserAuthorizedPermission("android.permission.CAMERA");
         if (!permissionsReady)
         {
-            Debug.LogWarning("[PhotobookPhotoRecognizer] Camera permission was not granted; photobook recognition is paused.");
-            yield break;
+            Debug.LogWarning("[PhotobookPhotoRecognizer] Camera permission not granted; photobook recognition paused.");
+            DiagnosticStatus = "Camera permission required";
         }
 #else
         permissionsReady = true;
         yield return null;
 #endif
+        permissionCoroutineRunning = false;
     }
 
-    private void StartPassthroughWebCam()
+    private bool ShouldScanNow(out string pauseReason)
     {
-        if (cameraStarted)
-            return;
-
-        WebCamDevice[] devices = WebCamTexture.devices;
-        if (devices == null || devices.Length == 0)
+        if (!referencesLoaded)
         {
-            Debug.LogWarning("[PhotobookPhotoRecognizer] No WebCamDevice exposed on this device.");
-            return;
+            pauseReason = "Loading references…";
+            return false;
         }
 
-        string chosenDevice = devices[0].name;
-        for (int i = 0; i < devices.Length; i++)
+        if (!permissionsReady)
         {
-            string lower = devices[i].name != null ? devices[i].name.ToLowerInvariant() : string.Empty;
-            if (lower.Contains("passthrough") || lower.Contains("rear") || lower.Contains("back"))
+            pauseReason = "Camera permission required";
+            return false;
+        }
+
+        if (!userScanEnabled)
+        {
+            pauseReason = "Paused · Manual";
+            return false;
+        }
+
+        if (passthroughSetup != null && passthroughSetup.CurrentMode == MixedRealityPassthroughSetup.EnvironmentMode.BlackBox)
+        {
+            pauseReason = "Paused · Black Box";
+            return false;
+        }
+
+        if (libraryController != null && libraryController.IsMemoryVisible)
+        {
+            pauseReason = "Paused · Memory Open";
+            return false;
+        }
+
+        if (RegisteredReferenceCount == 0)
+        {
+            pauseReason = "No reference photos";
+            return false;
+        }
+
+        pauseReason = string.Empty;
+        return true;
+    }
+
+    private void UpdateScanningLifecycle()
+    {
+        bool shouldScan = ShouldScanNow(out _);
+        IsScanningActive = shouldScan;
+
+        if (!shouldScan)
+        {
+            if (!cameraPausedByLifecycle)
             {
-                chosenDevice = devices[i].name;
-                break;
+                cameraSource.Pause();
+                cameraPausedByLifecycle = true;
             }
+            ClearVisibleSlots();
+            return;
         }
 
-        webCam = new WebCamTexture(chosenDevice, requestedCameraWidth, requestedCameraHeight, 30);
-        webCam.Play();
-        cameraStarted = true;
-        Debug.Log($"[PhotobookPhotoRecognizer] Started WebCamTexture '{chosenDevice}' ({requestedCameraWidth}x{requestedCameraHeight}).");
+        if (cameraPausedByLifecycle)
+        {
+            cameraSource.Resume(requestedCameraWidth, requestedCameraHeight);
+            cameraPausedByLifecycle = false;
+        }
+    }
+
+    private void ClearVisibleSlots()
+    {
+        foreach (var kv in slotsByMemoryIndex)
+        {
+            TrackedPhotoSlot slot = kv.Value;
+            slot.visible = false;
+            slot.hoveredByRay = false;
+            slot.confirmStreak = 0;
+            if (slot.root != null && slot.root.activeSelf)
+                slot.root.SetActive(false);
+        }
+        hoveredMemoryIndex = -1;
+        IsInteractingWithPhoto = false;
+        UpdateRayCursor(false, Vector3.zero, Quaternion.identity, false);
     }
 
     private IEnumerator LoadReferenceTargetsCoroutine()
@@ -292,7 +469,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (libraryController == null)
             yield break;
 
-        matcher.ClearReferences();
+        nativeMatcher?.Clear();
+        fallbackMatcher.ClearReferences();
+        RegisteredReferenceCount = 0;
+
         IReadOnlyList<MemoryLibraryController.MemoryEntry> entries = libraryController.Memories;
         if (entries == null || entries.Count == 0)
             yield break;
@@ -318,82 +498,205 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             if (tex == null)
                 continue;
 
-            byte[] gray = ExtractBottomUpGrayscaleFromTexture(tex, referenceMaxDimension, out int rw, out int rh);
+            int maxDim = nativeMatcher != null ? 800 : 420;
+            byte[] gray = ExtractGrayscaleFromTexture(
+                tex,
+                maxDim,
+                topDown: nativeMatcher != null,
+                out int rw,
+                out int rh);
             Destroy(tex);
 
-            if (gray != null && matcher.RegisterReference(i, gray, rw, rh, entry.physicalWidthMeters))
+            bool added = false;
+            if (gray != null)
+            {
+                if (nativeMatcher != null)
+                    added = nativeMatcher.AddReferenceGray(i, gray, rw, rh, entry.physicalWidthMeters);
+                else
+                    added = fallbackMatcher.RegisterReference(i, gray, rw, rh, entry.physicalWidthMeters);
+            }
+
+            if (added)
             {
                 EnsureSlot(i, entry, (float)rw / rh);
                 registered++;
             }
         }
 
-        Debug.Log($"[PhotobookPhotoRecognizer] Registered {registered} printed photograph target(s).");
+        RegisteredReferenceCount = registered;
+        Debug.Log($"[PhotobookPhotoRecognizer] Registered {registered} reference photo(s) via {(nativeMatcher != null ? "Native OpenCV" : "C# fallback")}.");
     }
 
     private void DispatchMatchTaskIfReady()
     {
-        if (!permissionsReady || webCam == null || !webCam.isPlaying)
-            return;
-
-        if (activeMatchTask != null || matcher.ReferenceCount == 0 || headCamera == null)
+        if (activeMatchTask != null || RegisteredReferenceCount == 0 || headCamera == null)
             return;
 
         if (Time.unscaledTime - lastMatchDispatchTime < recognitionIntervalSeconds)
             return;
 
-        if (!webCam.didUpdateThisFrame || webCam.width < 64 || webCam.height < 64)
+        if (!cameraSource.TryAcquireLatestFrame(out byte[] frameGray, out int w, out int h, out _))
             return;
 
-        int srcW = webCam.width;
-        int srcH = webCam.height;
-        int neededPixels = srcW * srcH;
-        if (rawCamPixels == null || rawCamPixels.Length != neededPixels)
-            rawCamPixels = new Color32[neededPixels];
+        Vector3 headPos = headCamera.transform.position;
+        Quaternion headRot = headCamera.transform.rotation;
 
-        webCam.GetPixels32(rawCamPixels);
-
-        int dstW = Mathf.Clamp(matcherFrameWidth, 160, srcW);
-        int dstH = Mathf.Max(64, Mathf.RoundToInt(srcH * ((float)dstW / srcW)));
-        if (grayMatchBuffer == null || matchBufferW != dstW || matchBufferH != dstH)
+        if (cameraSource.TryGetExtrinsics(out Vector3 localCamPos, out Quaternion localCamRot))
         {
-            matchBufferW = dstW;
-            matchBufferH = dstH;
-            grayMatchBuffer = new byte[dstW * dstH];
+            snapshotCamPos = headPos + headRot * localCamPos;
+            snapshotCamRot = headRot * localCamRot;
+        }
+        else
+        {
+            snapshotCamPos = headPos;
+            snapshotCamRot = headRot;
         }
 
-        bool flipY = webCam.videoVerticallyMirrored;
-        float xScale = (float)srcW / dstW;
-        float yScale = (float)srcH / dstH;
-
-        for (int y = 0; y < dstH; y++)
+        if (!cameraSource.TryGetIntrinsics(out snapshotFx, out snapshotFy, out snapshotCx, out snapshotCy))
         {
-            int sy = Mathf.Clamp(Mathf.FloorToInt((y + 0.5f) * yScale), 0, srcH - 1);
-            if (flipY)
-                sy = (srcH - 1) - sy;
-
-            int srcRow = sy * srcW;
-            int dstRow = y * dstW;
-
-            for (int x = 0; x < dstW; x++)
-            {
-                int sx = Mathf.Clamp(Mathf.FloorToInt((x + 0.5f) * xScale), 0, srcW - 1);
-                Color32 c = rawCamPixels[srcRow + sx];
-                grayMatchBuffer[dstRow + x] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
-            }
+            float halfFovRad = cameraHorizontalFovDeg * 0.5f * Mathf.Deg2Rad;
+            snapshotFx = (w * 0.5f) / Mathf.Max(0.1f, Mathf.Tan(halfFovRad));
+            snapshotFy = snapshotFx;
+            snapshotCx = w * 0.5f;
+            snapshotCy = h * 0.5f;
         }
 
-        // Snapshot head camera pose at exact capture instant for accurate async 3D reconstruction
-        snapshotCamPos = headCamera.transform.position;
-        snapshotCamRot = headCamera.transform.rotation;
+        snapshotFrameW = w;
+        snapshotFrameH = h;
         lastMatchDispatchTime = Time.unscaledTime;
 
-        byte[] taskBuffer = new byte[grayMatchBuffer.Length];
-        Buffer.BlockCopy(grayMatchBuffer, 0, taskBuffer, 0, taskBuffer.Length);
-        int w = dstW;
-        int h = dstH;
+        if (nativeMatcher != null)
+        {
+            byte[] taskBuffer = new byte[w * h];
+            Buffer.BlockCopy(frameGray, 0, taskBuffer, 0, taskBuffer.Length);
 
-        activeMatchTask = Task.Run(() => matcher.MatchFrame(taskBuffer, w, h));
+            float fx = snapshotFx;
+            float fy = snapshotFy;
+            float cx = snapshotCx;
+            float cy = snapshotCy;
+            int minInl = minimumInliers;
+            float minFrac = minimumInlierFraction;
+            float ratio = loweRatio;
+            float reproj = reprojectionPixels;
+            NativePhotoOpenCV engine = nativeMatcher;
+            NativePhotoOpenCV.NativePhotoDetection[] detBuf = nativeDetectionBuffer;
+            IReadOnlyList<MemoryLibraryController.MemoryEntry> memoriesSnapshot = libraryController != null ? libraryController.Memories : null;
+
+            activeMatchTask = Task.Run(() => RunNativeMatch(
+                engine, taskBuffer, w, h, fx, fy, cx, cy,
+                minInl, minFrac, ratio, reproj, detBuf, memoriesSnapshot));
+        }
+        else
+        {
+            // Pure-C# fallback expects bottom-up grayscale.
+            byte[] bottomUp = FlipVertical(frameGray, w, h);
+            activeMatchTask = Task.Run(() => RunFallbackMatch(bottomUp, w, h));
+        }
+    }
+
+    private static MatchTaskOutput RunNativeMatch(
+        NativePhotoOpenCV engine,
+        byte[] grayTopDown,
+        int w,
+        int h,
+        float fx,
+        float fy,
+        float cx,
+        float cy,
+        int minInliers,
+        float minFraction,
+        float ratio,
+        float reprojectionPx,
+        NativePhotoOpenCV.NativePhotoDetection[] detBuf,
+        IReadOnlyList<MemoryLibraryController.MemoryEntry> memories)
+    {
+        var output = new MatchTaskOutput
+        {
+            detections = new List<UnifiedDetection>(),
+            bestRawInliers = 0
+        };
+
+        int count = engine.MatchMultiGray(
+            grayTopDown, w, h, fx, fy, cx, cy,
+            minInliers, minFraction, ratio, reprojectionPx,
+            detBuf, out int bestRaw);
+
+        output.bestRawInliers = bestRaw;
+        if (count <= 0)
+            return output;
+
+        for (int i = 0; i < count; i++)
+        {
+            NativePhotoOpenCV.NativePhotoDetection nd = detBuf[i];
+            float physWidth = 0.18f;
+            if (memories != null && nd.id >= 0 && nd.id < memories.Count && memories[nd.id].physicalWidthMeters > 0.01f)
+                physWidth = memories[nd.id].physicalWidthMeters;
+
+            Vector2[] corners = new Vector2[4]
+            {
+                new Vector2(nd.u0, nd.v0),
+                new Vector2(nd.u1, nd.v1),
+                new Vector2(nd.u2, nd.v2),
+                new Vector2(nd.u3, nd.v3)
+            };
+
+            Matrix4x4 rotMat = Matrix4x4.identity;
+            rotMat.m00 = nd.r00; rotMat.m01 = nd.r01; rotMat.m02 = nd.r02;
+            rotMat.m10 = nd.r10; rotMat.m11 = nd.r11; rotMat.m12 = nd.r12;
+            rotMat.m20 = nd.r20; rotMat.m21 = nd.r21; rotMat.m22 = nd.r22;
+
+            Vector3 tvec = new Vector3(nd.tx, nd.ty, nd.tz);
+
+            output.detections.Add(new UnifiedDetection
+            {
+                memoryIndex = nd.id,
+                inliers = nd.inliers,
+                aspectRatio = nd.aspectRatio,
+                physicalWidthMeters = physWidth,
+                hasPose = nd.hasPose == 1,
+                tvecOpenCV = tvec,
+                rotOpenCV = rotMat,
+                cornersTopDownUV = corners
+            });
+        }
+
+        return output;
+    }
+
+    private MatchTaskOutput RunFallbackMatch(byte[] grayBottomUp, int w, int h)
+    {
+        var output = new MatchTaskOutput
+        {
+            detections = new List<UnifiedDetection>(),
+            bestRawInliers = 0
+        };
+
+        List<PhotobookFeatureMatcher.DetectionResult> raw = fallbackMatcher.MatchFrame(grayBottomUp, w, h);
+        for (int i = 0; i < raw.Count; i++)
+        {
+            var r = raw[i];
+            if (r.inlierCount > output.bestRawInliers)
+                output.bestRawInliers = r.inlierCount;
+
+            // Convert bottom-up [BL, BR, TR, TL] to top-down [TL, TR, BR, BL]
+            Vector2[] tdCorners = new Vector2[4];
+            tdCorners[0] = new Vector2(r.cornersUV[3].x, 1f - r.cornersUV[3].y);
+            tdCorners[1] = new Vector2(r.cornersUV[2].x, 1f - r.cornersUV[2].y);
+            tdCorners[2] = new Vector2(r.cornersUV[1].x, 1f - r.cornersUV[1].y);
+            tdCorners[3] = new Vector2(r.cornersUV[0].x, 1f - r.cornersUV[0].y);
+
+            output.detections.Add(new UnifiedDetection
+            {
+                memoryIndex = r.memoryIndex,
+                inliers = r.inlierCount,
+                aspectRatio = r.aspectRatio,
+                physicalWidthMeters = r.physicalWidthMeters,
+                hasPose = false,
+                cornersTopDownUV = tdCorners
+            });
+        }
+
+        return output;
     }
 
     private void ConsumeCompletedMatchTask()
@@ -401,114 +704,175 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (activeMatchTask == null || !activeMatchTask.IsCompleted)
             return;
 
-        List<PhotobookFeatureMatcher.DetectionResult> detections = null;
+        MatchTaskOutput output = default;
         if (activeMatchTask.Status == TaskStatus.RanToCompletion)
-            detections = activeMatchTask.Result;
+            output = activeMatchTask.Result;
         else if (activeMatchTask.Exception != null)
             Debug.LogWarning($"[PhotobookPhotoRecognizer] Matcher task error: {activeMatchTask.Exception.InnerException?.Message}");
 
         activeMatchTask = null;
-        if (detections == null || detections.Count == 0)
+        lastBestInliers = output.bestRawInliers;
+
+        if (!IsScanningActive)
             return;
 
-        for (int i = 0; i < detections.Count; i++)
+        HashSet<int> matchedIds = new HashSet<int>();
+        if (output.detections != null)
         {
-            PhotobookFeatureMatcher.DetectionResult det = detections[i];
-            if (!TryReconstructPhotoPose(det, out Vector3 worldPos, out Quaternion worldRot))
-                continue;
-
-            if (!slotsByMemoryIndex.TryGetValue(det.memoryIndex, out TrackedPhotoSlot slot))
+            for (int i = 0; i < output.detections.Count; i++)
             {
-                IReadOnlyList<MemoryLibraryController.MemoryEntry> memories = libraryController != null ? libraryController.Memories : null;
-                if (memories == null || det.memoryIndex < 0 || det.memoryIndex >= memories.Count)
+                UnifiedDetection det = output.detections[i];
+                if (!TryReconstructPhotoPose(det, out Vector3 worldPos, out Quaternion worldRot))
                     continue;
-                slot = EnsureSlot(det.memoryIndex, memories[det.memoryIndex], det.aspectRatio);
-            }
 
-            slot.aspectRatio = det.aspectRatio;
-            slot.targetPos = worldPos;
-            slot.targetRot = worldRot;
-            slot.lastSeenTime = Time.unscaledTime;
-            slot.visible = true;
+                if (!slotsByMemoryIndex.TryGetValue(det.memoryIndex, out TrackedPhotoSlot slot))
+                {
+                    IReadOnlyList<MemoryLibraryController.MemoryEntry> memories = libraryController != null ? libraryController.Memories : null;
+                    if (memories == null || det.memoryIndex < 0 || det.memoryIndex >= memories.Count)
+                        continue;
+                    slot = EnsureSlot(det.memoryIndex, memories[det.memoryIndex], det.aspectRatio);
+                }
 
-            if (!slot.hasInitializedPose)
-            {
-                slot.currentPos = worldPos;
-                slot.currentRot = worldRot;
-                slot.hasInitializedPose = true;
+                matchedIds.Add(det.memoryIndex);
+                slot.confirmStreak = Mathf.Min(framesToConfirm + 2, slot.confirmStreak + 1);
+                if (!slot.visible && slot.confirmStreak < framesToConfirm)
+                    continue;
+
+                slot.aspectRatio = det.aspectRatio;
+                slot.targetPos = worldPos;
+                slot.targetRot = worldRot;
+                slot.lastSeenTime = Time.unscaledTime;
+                slot.visible = true;
+
+                if (!slot.hasInitializedPose)
+                {
+                    slot.currentPos = worldPos;
+                    slot.currentRot = worldRot;
+                    slot.hasInitializedPose = true;
+                }
             }
+        }
+
+        foreach (var kv in slotsByMemoryIndex)
+        {
+            if (!matchedIds.Contains(kv.Key) && !kv.Value.visible)
+                kv.Value.confirmStreak = 0;
         }
     }
 
     private bool TryReconstructPhotoPose(
-        PhotobookFeatureMatcher.DetectionResult det,
+        UnifiedDetection det,
+        out Vector3 worldPos,
+        out Quaternion worldRot)
+    {
+        if (det.hasPose)
+        {
+            // OpenCV camera space: +X right, +Y down, +Z forward.
+            // Unity camera space:  +X right, +Y up,   +Z forward.
+            Vector3 localCenter = new Vector3(det.tvecOpenCV.x, -det.tvecOpenCV.y, det.tvecOpenCV.z);
+
+            Matrix4x4 r = det.rotOpenCV;
+            Vector3 localRight = new Vector3(r.m00, -r.m10, r.m20);
+            Vector3 localUp = new Vector3(r.m01, -r.m11, r.m21);
+
+            if (localRight.sqrMagnitude > 1e-5f && localUp.sqrMagnitude > 1e-5f)
+            {
+                localRight.Normalize();
+                localUp.Normalize();
+
+                // In Unity left-handed coordinates, Cross(up, right) points along -Z_obj (toward camera).
+                Vector3 localFrontNormal = Vector3.Cross(localUp, localRight).normalized;
+                if (Vector3.Dot(localFrontNormal, -localCenter) < 0f)
+                    localFrontNormal = -localFrontNormal;
+
+                worldPos = snapshotCamPos + snapshotCamRot * localCenter;
+                Vector3 worldNormal = (snapshotCamRot * localFrontNormal).normalized;
+                Vector3 worldUp = (snapshotCamRot * localUp).normalized;
+
+                // Gentle horizontal snap when photo is resting near-flat on a table/photobook.
+                float angleToUp = Vector3.Angle(worldNormal, Vector3.up);
+                if (angleToUp < horizontalSnapAngleDeg)
+                {
+                    float snapWeight = angleToUp <= horizontalFullSnapDeg
+                        ? 1f
+                        : 1f - Mathf.SmoothStep(horizontalFullSnapDeg, horizontalSnapAngleDeg, angleToUp);
+                    worldNormal = Vector3.Slerp(worldNormal, Vector3.up, snapWeight).normalized;
+                }
+
+                worldUp = Vector3.ProjectOnPlane(worldUp, worldNormal);
+                if (worldUp.sqrMagnitude < 1e-5f)
+                    worldUp = Vector3.ProjectOnPlane(snapshotCamRot * Vector3.up, worldNormal);
+                worldUp.Normalize();
+
+                // Canvas forward (+Z) points INTO the surface, so -Z (front) faces worldNormal.
+                worldPos += worldNormal * 0.002f;
+                worldRot = Quaternion.LookRotation(-worldNormal, worldUp);
+                return true;
+            }
+        }
+
+        return TryReconstructRayFallback(det, out worldPos, out worldRot);
+    }
+
+    private bool TryReconstructRayFallback(
+        UnifiedDetection det,
         out Vector3 worldPos,
         out Quaternion worldRot)
     {
         worldPos = Vector3.zero;
         worldRot = Quaternion.identity;
 
-        if (det.cornersUV == null || det.cornersUV.Length < 4 || matchBufferH <= 0)
+        if (det.cornersTopDownUV == null || det.cornersTopDownUV.Length < 4 || snapshotFrameW <= 0 || snapshotFrameH <= 0)
             return false;
 
-        float aspect = (float)matchBufferW / matchBufferH;
-        float tanHalfH = Mathf.Tan(cameraHorizontalFovDeg * 0.5f * Mathf.Deg2Rad);
-        float tanHalfV = tanHalfH / Mathf.Max(0.25f, aspect);
-
-        Vector3 RayForUV(Vector2 uv)
+        Vector3 RayForTopDownUV(Vector2 uv)
         {
-            float nx = uv.x * 2f - 1f;
-            float ny = uv.y * 2f - 1f;
-            Vector3 localDir = new Vector3(nx * tanHalfH, ny * tanHalfV, 1f).normalized;
-            return snapshotCamRot * localDir;
+            float px = uv.x * snapshotFrameW;
+            float py = uv.y * snapshotFrameH;
+            float x = (px - snapshotCx) / Mathf.Max(1f, snapshotFx);
+            float y = (snapshotCy - py) / Mathf.Max(1f, snapshotFy);
+            return snapshotCamRot * new Vector3(x, y, 1f).normalized;
         }
 
-        Vector3 r0 = RayForUV(det.cornersUV[0]); // bottom-left
-        Vector3 r1 = RayForUV(det.cornersUV[1]); // bottom-right
-        Vector3 r2 = RayForUV(det.cornersUV[2]); // top-right
-        Vector3 r3 = RayForUV(det.cornersUV[3]); // top-left
+        Vector3 rTL = RayForTopDownUV(det.cornersTopDownUV[0]);
+        Vector3 rTR = RayForTopDownUV(det.cornersTopDownUV[1]);
+        Vector3 rBR = RayForTopDownUV(det.cornersTopDownUV[2]);
+        Vector3 rBL = RayForTopDownUV(det.cornersTopDownUV[3]);
 
-        Vector2 midBottomUV = (det.cornersUV[0] + det.cornersUV[1]) * 0.5f;
-        Vector2 midTopUV = (det.cornersUV[2] + det.cornersUV[3]) * 0.5f;
-        Vector2 midLeftUV = (det.cornersUV[0] + det.cornersUV[3]) * 0.5f;
-        Vector2 midRightUV = (det.cornersUV[1] + det.cornersUV[2]) * 0.5f;
-        Vector2 centerUV = (midBottomUV + midTopUV) * 0.5f;
+        Vector2 midLeftUV = (det.cornersTopDownUV[0] + det.cornersTopDownUV[3]) * 0.5f;
+        Vector2 midRightUV = (det.cornersTopDownUV[1] + det.cornersTopDownUV[2]) * 0.5f;
+        Vector2 centerUV = (midLeftUV + midRightUV) * 0.5f;
 
-        Vector3 rayLeft = RayForUV(midLeftUV);
-        Vector3 rayRight = RayForUV(midRightUV);
-        Vector3 rayCenter = RayForUV(centerUV);
+        Vector3 rayLeft = RayForTopDownUV(midLeftUV);
+        Vector3 rayRight = RayForTopDownUV(midRightUV);
+        Vector3 rayCenter = RayForTopDownUV(centerUV);
 
         float angleSpanRad = Vector3.Angle(rayLeft, rayRight) * Mathf.Deg2Rad;
         if (angleSpanRad < 0.03f)
             return false;
 
-        // Estimate center distance from physical printed width and horizontal chord angle
         float physicalWidth = det.physicalWidthMeters > 0.01f ? det.physicalWidthMeters : 0.18f;
-        float dist = physicalWidth / (2f * Mathf.Tan(angleSpanRad * 0.5f));
-        dist = Mathf.Clamp(dist, minTableDepthMeters, maxTableDepthMeters);
+        float dist = Mathf.Clamp(physicalWidth / (2f * Mathf.Tan(angleSpanRad * 0.5f)), minTableDepthMeters, maxTableDepthMeters);
 
-        // Anchor to horizontal table plane at estimated hit point
         Vector3 roughCenter = snapshotCamPos + rayCenter * dist;
         float tableY = roughCenter.y;
 
-        Vector3 p0 = IntersectRayHorizontalPlane(snapshotCamPos, r0, tableY, roughCenter + Vector3.left * 0.05f);
-        Vector3 p1 = IntersectRayHorizontalPlane(snapshotCamPos, r1, tableY, roughCenter + Vector3.right * 0.05f);
-        Vector3 p3 = IntersectRayHorizontalPlane(snapshotCamPos, r3, tableY, roughCenter + Vector3.forward * 0.05f);
+        Vector3 pBL = IntersectRayHorizontalPlane(snapshotCamPos, rBL, tableY, roughCenter + Vector3.left * 0.05f);
+        Vector3 pBR = IntersectRayHorizontalPlane(snapshotCamPos, rBR, tableY, roughCenter + Vector3.right * 0.05f);
+        Vector3 pTL = IntersectRayHorizontalPlane(snapshotCamPos, rTL, tableY, roughCenter + Vector3.forward * 0.05f);
 
-        Vector3 rightDir = Vector3.ProjectOnPlane(p1 - p0, Vector3.up);
+        Vector3 rightDir = Vector3.ProjectOnPlane(pBR - pBL, Vector3.up);
         if (rightDir.sqrMagnitude < 1e-6f)
             rightDir = Vector3.ProjectOnPlane(snapshotCamRot * Vector3.right, Vector3.up);
         rightDir.Normalize();
 
-        Vector3 topDir = Vector3.ProjectOnPlane(p3 - p0, Vector3.up);
-        // Orthonormalize topDir along the horizontal plane perpendicular to rightDir
+        Vector3 topDir = Vector3.ProjectOnPlane(pTL - pBL, Vector3.up);
         topDir = Vector3.ProjectOnPlane(topDir, rightDir);
         if (topDir.sqrMagnitude < 1e-6f)
             topDir = Vector3.Cross(rightDir, Vector3.up);
         else
             topDir.Normalize();
 
-        // Enforce right-handed table orientation where -Z faces Vector3.up
         if (Vector3.Dot(Vector3.Cross(rightDir, topDir), Vector3.up) < 0f)
             topDir = -topDir;
 
@@ -541,13 +905,15 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         foreach (var kv in slotsByMemoryIndex)
         {
             TrackedPhotoSlot slot = kv.Value;
-            bool shouldShow = slot.visible && (now - slot.lastSeenTime) <= trackingTimeoutSeconds;
+            bool shouldShow = IsScanningActive && slot.visible && (now - slot.lastSeenTime) <= trackingTimeoutSeconds;
             if (!shouldShow)
             {
                 slot.visible = false;
                 if (slot.root.activeSelf)
                     slot.root.SetActive(false);
                 slot.hoveredByRay = false;
+                if ((now - slot.lastSeenTime) > trackingTimeoutSeconds)
+                    slot.confirmStreak = 0;
                 continue;
             }
 
@@ -566,7 +932,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                                   libraryController.IsMemoryVisible &&
                                   libraryController.ActiveIndex == slot.memoryIndex;
 
-            // Subtle breathing glow when recognized; brighter solid highlight when hovered or active
             float pulse = 0.72f + 0.28f * Mathf.Sin(now * 3.2f);
             Color borderColor;
             if (slot.hoveredByRay)
@@ -591,6 +956,13 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private void UpdatePhotoSelection()
     {
+        if (!IsScanningActive)
+        {
+            IsInteractingWithPhoto = false;
+            UpdateRayCursor(false, Vector3.zero, Quaternion.identity, false);
+            return;
+        }
+
         bool hasRay = TryGetRightHandRay(out Ray rightRay, out bool rightPinching);
         bool pinchJustPressed = rightPinching && !prevRightPinch;
         prevRightPinch = rightPinching;
@@ -610,7 +982,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             if (!slot.visible || slot.root == null || !slot.root.activeSelf)
                 continue;
 
-            // 1. Check right-hand ray intersection against the printed photo quad
             if (hasRay && TryIntersectPhotoSlot(rightRay, slot, out float dist, out Vector3 hitPoint))
             {
                 if (dist < bestRayDist)
@@ -621,7 +992,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 }
             }
 
-            // 2. Check direct index-finger tap (either hand)
             if (hasLeftTip && EvaluateIndexTap(leftTip, slot, ref slot.fingerArmedLeft, ref fingertipNearPhoto))
                 TriggerPhotoSelection(slot, isLeftHand: true);
 
@@ -663,7 +1033,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         float halfW = slot.physicalWidthMeters * 0.5f + tapPlanarMarginMeters;
         float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + tapPlanarMarginMeters;
 
-        // Recall -Z in local slot space points UP out of the table surface
+        // -Z in local slot space points OUT of the front of the printed photograph.
         float heightAbovePage = -local.z;
         bool withinPlanarBounds = Mathf.Abs(local.x) <= halfW && Mathf.Abs(local.y) <= halfH;
 
@@ -719,18 +1089,22 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             return;
 
         lastSelectionTime = Time.unscaledTime;
-
         TriggerSelectFeedback(slot.currentPos, isLeftHand);
 
         if (libraryController == null)
             return;
 
-        // Place the reconstructed memory just above and slightly behind the printed photo,
-        // facing the user's headset while preserving MLSharp's 180-degree Z orientation.
+        Vector3 photoNormal = -(slot.currentRot * Vector3.forward);
         Vector3 photoUp = slot.currentRot * Vector3.up;
+        Vector3 horizontalNormal = Vector3.ProjectOnPlane(photoNormal, Vector3.up);
+        float wallBlend = 1f - Mathf.Clamp01(Mathf.Abs(Vector3.Dot(photoNormal, Vector3.up)));
+
         Vector3 splatPos = slot.currentPos
                          + Vector3.up * splatElevationMeters
-                         + photoUp * splatForwardOffsetMeters;
+                         + photoUp * (splatForwardOffsetMeters * (1f - wallBlend))
+                         + (horizontalNormal.sqrMagnitude > 1e-4f
+                             ? horizontalNormal.normalized * (0.28f * wallBlend)
+                             : Vector3.zero);
 
         Vector3 lookDir = headCamera != null
             ? Vector3.ProjectOnPlane(headCamera.transform.position - splatPos, Vector3.up)
@@ -741,6 +1115,32 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         Quaternion splatRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, 180f);
         libraryController.SelectMemoryAtPose(slot.memoryIndex, splatPos, splatRot);
+    }
+
+    private void UpdateDiagnosticStatus()
+    {
+        if (!ShouldScanNow(out string pauseReason))
+        {
+            DiagnosticStatus = pauseReason;
+            return;
+        }
+
+        int visibleCount = 0;
+        foreach (var kv in slotsByMemoryIndex)
+        {
+            if (kv.Value.visible)
+                visibleCount++;
+        }
+
+        string camLabel = cameraSource.IsRunning && cameraSource.FrameWidth > 0
+            ? $"Live {cameraSource.FrameWidth}×{cameraSource.FrameHeight}"
+            : cameraSource.Status;
+
+        string matchLabel = visibleCount > 0
+            ? $"{visibleCount} tracked"
+            : $"{lastBestInliers} inliers";
+
+        DiagnosticStatus = $"{camLabel} · {RegisteredReferenceCount} ref · {matchLabel}";
     }
 
     private TrackedPhotoSlot EnsureSlot(int memoryIndex, MemoryLibraryController.MemoryEntry entry, float aspectRatio)
@@ -760,9 +1160,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         RectTransform canvasRect = root.GetComponent<RectTransform>();
         canvasRect.sizeDelta = new Vector2(widthMeters * 1000f, (widthMeters / safeAspect) * 1000f);
-        canvasRect.localScale = Vector3.one * 0.001f; // 1 canvas unit = 1 mm
+        canvasRect.localScale = Vector3.one * 0.001f;
 
-        // Glowing minimal white rounded border around the printed photograph
         GameObject borderGo = new GameObject("GlowBorder", typeof(RectTransform));
         borderGo.transform.SetParent(root.transform, false);
         RectTransform borderRect = borderGo.GetComponent<RectTransform>();
@@ -777,7 +1176,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         borderImg.raycastTarget = false;
         borderImg.color = new Color(1f, 1f, 1f, 0.85f);
 
-        // Minimal frosted dark pill badge floating along the top edge
         GameObject pillGo = new GameObject("LabelPill", typeof(RectTransform));
         pillGo.transform.SetParent(root.transform, false);
         RectTransform pillRect = pillGo.GetComponent<RectTransform>();
@@ -1026,7 +1424,12 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         return "file://" + combined;
     }
 
-    private static byte[] ExtractBottomUpGrayscaleFromTexture(Texture2D source, int maxDim, out int dstW, out int dstH)
+    private static byte[] ExtractGrayscaleFromTexture(
+        Texture2D source,
+        int maxDim,
+        bool topDown,
+        out int dstW,
+        out int dstH)
     {
         int srcW = source.width;
         int srcH = source.height;
@@ -1050,12 +1453,36 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         Destroy(readable);
 
         byte[] gray = new byte[pixels.Length];
-        for (int i = 0; i < pixels.Length; i++)
+        if (!topDown)
         {
-            Color32 c = pixels[i];
-            gray[i] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color32 c = pixels[i];
+                gray[i] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
+            }
+            return gray;
+        }
+
+        // Flip rows from Unity bottom-up Texture2D layout to OpenCV top-down layout.
+        for (int y = 0; y < dstH; y++)
+        {
+            int srcRow = (dstH - 1 - y) * dstW;
+            int dstRow = y * dstW;
+            for (int x = 0; x < dstW; x++)
+            {
+                Color32 c = pixels[srcRow + x];
+                gray[dstRow + x] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
+            }
         }
         return gray;
+    }
+
+    private static byte[] FlipVertical(byte[] src, int w, int h)
+    {
+        byte[] dst = new byte[w * h];
+        for (int y = 0; y < h; y++)
+            Buffer.BlockCopy(src, (h - 1 - y) * w, dst, y * w, w);
+        return dst;
     }
 
     private static Sprite CreateHollowRoundedBorderSprite(int size, int cornerRadius, int thickness)
@@ -1081,7 +1508,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 float inside = Mathf.Min(Mathf.Max(px, py), 0f);
                 float signedDist = outside + inside - r;
 
-                // Crisp ring at signedDist in [-thickness, 0] with soft 1.5px glow
                 float outerAlpha = Mathf.Clamp01(0.75f - signedDist);
                 float innerCutoff = Mathf.Clamp01(signedDist + thickness + 1f);
                 byte alpha = (byte)Mathf.RoundToInt(Mathf.Min(outerAlpha, innerCutoff) * 255f);

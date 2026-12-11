@@ -41,6 +41,7 @@ public class MemoryLibraryController : MonoBehaviour
     public bool IsMemoryVisible => splat != null && splat.enabled && ActiveIndex >= 0;
 
     public event Action<int> OnMemoryChanged;
+    public event Action OnMemoryClosed;
     public event Action OnLibraryUpdated;
 
     private void Awake()
@@ -156,6 +157,52 @@ public class MemoryLibraryController : MonoBehaviour
     public void SelectMemoryAtPose(int index, Vector3 worldPosition, Quaternion worldRotation)
     {
         SelectMemoryInternal(index, true, worldPosition, worldRotation);
+    }
+
+    /// <summary>
+    /// Smoothly dissolves out and hides the currently active Gaussian Splat memory,
+    /// firing OnMemoryClosed so photo scanning can resume.
+    /// </summary>
+    public void CloseMemory()
+    {
+        if (transitionCoroutine != null)
+            StopCoroutine(transitionCoroutine);
+
+        if (splat == null || !splat.enabled)
+        {
+            ActiveIndex = -1;
+            OnMemoryClosed?.Invoke();
+            return;
+        }
+
+        transitionCoroutine = StartCoroutine(CloseMemoryCoroutine());
+    }
+
+    private IEnumerator CloseMemoryCoroutine()
+    {
+        if (splat.HasValidRenderSetup && dissolveOutDuration > 0.01f)
+        {
+            float startReveal = opacityController != null ? opacityController.RevealProgress : 1f;
+            float elapsed = 0f;
+
+            while (elapsed < dissolveOutDuration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / dissolveOutDuration));
+                float factor = 1f - t;
+
+                opacityController?.SetRevealProgress(startReveal * factor);
+                materialisationController?.SetExternalDissolveFactor(factor);
+                yield return null;
+            }
+        }
+
+        opacityController?.HideMemory();
+        materialisationController?.SetExternalDissolveFactor(1f);
+        splat.enabled = false;
+        ActiveIndex = -1;
+        transitionCoroutine = null;
+        OnMemoryClosed?.Invoke();
     }
 
     private void SelectMemoryInternal(int index, bool applyPose, Vector3 worldPosition, Quaternion worldRotation)

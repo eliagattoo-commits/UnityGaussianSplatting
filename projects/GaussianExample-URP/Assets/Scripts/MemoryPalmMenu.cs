@@ -21,6 +21,7 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private MemoryHandTransformController transformController;
     [SerializeField] private MemoryOpacityController opacityController;
     [SerializeField] private MemoryMaterialisationController materialisationController;
+    [SerializeField] private PhotobookPhotoRecognizer photobookRecognizer;
     [SerializeField] private Transform xrOrigin;
 
     [Header("Palm Placement & Visibility")]
@@ -88,6 +89,8 @@ public class MemoryPalmMenu : MonoBehaviour
     private readonly List<int> slotMemoryIndices = new();
 
     private TextMeshProUGUI pageIndicatorLabel;
+    private PokeButton scannerActionButton;
+    private TextMeshProUGUI scannerStatusLabel;
     private int currentPage;
 
     private Sprite roundedPanelSprite;
@@ -186,6 +189,7 @@ public class MemoryPalmMenu : MonoBehaviour
 
         UpdatePalmPlacement(usingEditorPreview);
         UpdateRaySelection(usingEditorPreview);
+        UpdateScannerSection();
         UpdateButtonVisuals();
     }
 
@@ -205,6 +209,9 @@ public class MemoryPalmMenu : MonoBehaviour
 
         if (materialisationController == null)
             materialisationController = FindFirstObjectByType<MemoryMaterialisationController>(FindObjectsInactive.Include);
+
+        if (photobookRecognizer == null)
+            photobookRecognizer = FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include);
 
         if (xrOrigin == null)
         {
@@ -240,7 +247,7 @@ public class MemoryPalmMenu : MonoBehaviour
         int visibleRows = Mathf.Max(1, Mathf.Min(memoryCount, perPage));
         bool needsPagination = memoryCount > perPage;
         float memoryListHeight = visibleRows * 46f + (needsPagination ? 38f : 0f);
-        float totalHeight = 250f + memoryListHeight;
+        float totalHeight = 352f + memoryListHeight;
         rootRect.sizeDelta = new Vector2(360f, totalHeight);
 
         // Outer glass container
@@ -278,6 +285,10 @@ public class MemoryPalmMenu : MonoBehaviour
         // Memories section
         BuildSectionLabel(rootRect, "MEMORIES");
         BuildMemoryList(rootRect);
+
+        // Photo scanner section
+        BuildSectionLabel(rootRect, "PHOTO SCANNER");
+        BuildScannerSection(rootRect);
 
         // Quick actions footer
         BuildFooterActions(rootRect);
@@ -589,6 +600,98 @@ public class MemoryPalmMenu : MonoBehaviour
             () => transformController?.ResetTransform(),
             null
         );
+    }
+
+    private void BuildScannerSection(RectTransform parent)
+    {
+        GameObject container = CreateUIObject("ScannerSection", parent);
+        RectTransform containerRect = container.GetComponent<RectTransform>();
+        containerRect.sizeDelta = new Vector2(0f, 62f);
+
+        VerticalLayoutGroup v = container.AddComponent<VerticalLayoutGroup>();
+        v.spacing = 6f;
+        v.childControlWidth = true;
+        v.childControlHeight = false;
+        v.childForceExpandWidth = true;
+        v.childForceExpandHeight = false;
+
+        scannerActionButton = CreatePillButton(
+            "ScannerActionBtn",
+            containerRect,
+            "Scan Photos: ON",
+            0f,
+            36f,
+            ColPillIdle,
+            ColAccentBlue,
+            HandleScannerButtonClicked,
+            () => (libraryController == null || !libraryController.IsMemoryVisible) &&
+                  photobookRecognizer != null &&
+                  photobookRecognizer.HasCameraPermission &&
+                  photobookRecognizer.IsUserScanEnabled
+        );
+        scannerActionButton.selectedTextColor = ColTextPrimary;
+
+        GameObject statusGo = CreateUIObject("ScannerStatus", containerRect);
+        statusGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 18f);
+        scannerStatusLabel = statusGo.AddComponent<TextMeshProUGUI>();
+        scannerStatusLabel.text = "Initializing…";
+        scannerStatusLabel.fontSize = 11f;
+        scannerStatusLabel.color = ColTextSecondary;
+        scannerStatusLabel.alignment = TextAlignmentOptions.MidlineLeft;
+        scannerStatusLabel.overflowMode = TextOverflowModes.Ellipsis;
+        scannerStatusLabel.textWrappingMode = TextWrappingModes.NoWrap;
+    }
+
+    private void HandleScannerButtonClicked()
+    {
+        if (photobookRecognizer == null)
+            photobookRecognizer = FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include);
+
+        if (libraryController != null && libraryController.IsMemoryVisible)
+        {
+            libraryController.CloseMemory();
+            photobookRecognizer?.SetScanningEnabled(true);
+            return;
+        }
+
+        if (photobookRecognizer == null)
+            return;
+
+        if (!photobookRecognizer.HasCameraPermission)
+        {
+            photobookRecognizer.RetryCameraPermission();
+            return;
+        }
+
+        photobookRecognizer.SetScanningEnabled(!photobookRecognizer.IsUserScanEnabled);
+    }
+
+    private void UpdateScannerSection()
+    {
+        if (scannerActionButton == null && scannerStatusLabel == null)
+            return;
+
+        if (photobookRecognizer == null)
+            photobookRecognizer = FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include);
+
+        if (scannerActionButton != null)
+        {
+            if (libraryController != null && libraryController.IsMemoryVisible)
+                scannerActionButton.label.text = "Close & Scan Photos";
+            else if (photobookRecognizer != null && !photobookRecognizer.HasCameraPermission)
+                scannerActionButton.label.text = "Allow Camera Access";
+            else if (photobookRecognizer != null && photobookRecognizer.IsUserScanEnabled)
+                scannerActionButton.label.text = "Scan Photos: ON";
+            else
+                scannerActionButton.label.text = "Scan Photos: OFF";
+        }
+
+        if (scannerStatusLabel != null)
+        {
+            scannerStatusLabel.text = photobookRecognizer != null
+                ? photobookRecognizer.DiagnosticStatus
+                : "Recognizer inactive";
+        }
     }
 
     private PokeButton CreateSegmentButton(string name, RectTransform parent, string label, Action onClick, Func<bool> isSelected)
