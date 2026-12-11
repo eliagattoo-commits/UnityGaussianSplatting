@@ -618,7 +618,7 @@ public class MemoryPalmMenu : MonoBehaviour
         scannerActionButton = CreatePillButton(
             "ScannerActionBtn",
             containerRect,
-            "Scan Photos: ON",
+            "Start Photo Scan",
             0f,
             36f,
             ColPillIdle,
@@ -626,6 +626,7 @@ public class MemoryPalmMenu : MonoBehaviour
             HandleScannerButtonClicked,
             () => (libraryController == null || !libraryController.IsMemoryVisible) &&
                   photobookRecognizer != null &&
+                  !photobookRecognizer.IsInitializing &&
                   photobookRecognizer.HasCameraPermission &&
                   photobookRecognizer.IsUserScanEnabled
         );
@@ -634,7 +635,7 @@ public class MemoryPalmMenu : MonoBehaviour
         GameObject statusGo = CreateUIObject("ScannerStatus", containerRect);
         statusGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 18f);
         scannerStatusLabel = statusGo.AddComponent<TextMeshProUGUI>();
-        scannerStatusLabel.text = "Initializing…";
+        scannerStatusLabel.text = "Scanner idle · Tap to start";
         scannerStatusLabel.fontSize = 11f;
         scannerStatusLabel.color = ColTextSecondary;
         scannerStatusLabel.alignment = TextAlignmentOptions.MidlineLeft;
@@ -654,8 +655,14 @@ public class MemoryPalmMenu : MonoBehaviour
             return;
         }
 
-        if (photobookRecognizer == null)
+        if (photobookRecognizer == null || photobookRecognizer.IsInitializing)
             return;
+
+        if (!photobookRecognizer.IsUserScanEnabled)
+        {
+            photobookRecognizer.SetScanningEnabled(true);
+            return;
+        }
 
         if (!photobookRecognizer.HasCameraPermission)
         {
@@ -663,7 +670,7 @@ public class MemoryPalmMenu : MonoBehaviour
             return;
         }
 
-        photobookRecognizer.SetScanningEnabled(!photobookRecognizer.IsUserScanEnabled);
+        photobookRecognizer.SetScanningEnabled(false);
     }
 
     private void UpdateScannerSection()
@@ -678,12 +685,14 @@ public class MemoryPalmMenu : MonoBehaviour
         {
             if (libraryController != null && libraryController.IsMemoryVisible)
                 scannerActionButton.label.text = "Close & Scan Photos";
-            else if (photobookRecognizer != null && !photobookRecognizer.HasCameraPermission)
+            else if (photobookRecognizer != null && photobookRecognizer.IsInitializing)
+                scannerActionButton.label.text = "Starting Scanner…";
+            else if (photobookRecognizer == null || !photobookRecognizer.IsUserScanEnabled)
+                scannerActionButton.label.text = "Start Photo Scan";
+            else if (!photobookRecognizer.HasCameraPermission)
                 scannerActionButton.label.text = "Allow Camera Access";
-            else if (photobookRecognizer != null && photobookRecognizer.IsUserScanEnabled)
-                scannerActionButton.label.text = "Scan Photos: ON";
             else
-                scannerActionButton.label.text = "Scan Photos: OFF";
+                scannerActionButton.label.text = "Scan Photos: ON";
         }
 
         if (scannerStatusLabel != null)
