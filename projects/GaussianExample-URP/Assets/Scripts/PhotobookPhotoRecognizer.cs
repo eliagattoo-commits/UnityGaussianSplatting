@@ -16,10 +16,10 @@ using UnityEngine.Android;
 /// <summary>
 /// Standalone Meta Quest 3 photobook recognizer:
 /// captures headset camera frames via native Android Camera2 (QuestCamera2Source),
-/// runs native OpenCV 4.12.0 ORB + RANSAC + solvePnP(IPPE) multi-target matching
-/// (with pure-C# fallback in Editor when native library is unavailable), highlights
-/// recognized printed photos in full 6-DoF (with gentle horizontal snap), and opens
-/// the corresponding .ply memory above the photobook via right-hand ray+pinch or direct fingertip tap.
+/// runs native OpenCV 4.12.0 ORB + RANSAC + solvePnP(IPPE) multi-target matching,
+/// spawns a clickable, glowing floating copy of the recognized photograph directly above it,
+/// and materializes the corresponding .ply Gaussian Splat right at that spot via
+/// right-hand ray+pinch or direct fingertip tap.
 /// </summary>
 [DisallowMultipleComponent]
 public class PhotobookPhotoRecognizer : MonoBehaviour
@@ -36,7 +36,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private int requestedCameraHeight = 600;
     [SerializeField] private float recognitionIntervalSeconds = 0.22f;
     [SerializeField] private float cameraHorizontalFovDeg = 88f;
-    [SerializeField] private float trackingTimeoutSeconds = 2.6f;
+    [SerializeField] private float trackingTimeoutSeconds = 7.5f;
     [SerializeField, Range(1, 5)] private int framesToConfirm = 1;
 
     [Header("OpenCV Matching Thresholds")]
@@ -45,20 +45,20 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.75f;
     [SerializeField] private float reprojectionPixels = 5.0f;
 
-    [Header("3D Placement")]
-    [SerializeField] private float minTableDepthMeters = 0.22f;
-    [SerializeField] private float maxTableDepthMeters = 2.2f;
-    [SerializeField] private float poseSmoothSpeed = 12f;
-    [SerializeField] private float horizontalSnapAngleDeg = 25f;
-    [SerializeField] private float horizontalFullSnapDeg = 15f;
-    [SerializeField] private float splatElevationMeters = 0.28f;
-    [SerializeField] private float splatForwardOffsetMeters = 0.08f;
+    [Header("Floating Card Placement")]
+    [SerializeField] private float minCardDepthMeters = 0.35f;
+    [SerializeField] private float maxCardDepthMeters = 1.6f;
+    [SerializeField] private float cardElevationMarginMeters = 0.10f;
+    [SerializeField] private float cardPositionDeadzoneMeters = 0.035f;
+    [SerializeField] private float poseSmoothSpeed = 10f;
+    [SerializeField] private float cardHoverBobAmplitude = 0.006f;
+    [SerializeField] private float cardHoverBobSpeed = 2.2f;
 
     [Header("Selection & Feedback")]
-    [SerializeField] private float maxRayDistance = 2.5f;
-    [SerializeField] private float tapTriggerDistanceMeters = 0.032f;
-    [SerializeField] private float tapReleaseDistanceMeters = 0.05f;
-    [SerializeField] private float tapPlanarMarginMeters = 0.015f;
+    [SerializeField] private float maxRayDistance = 2.8f;
+    [SerializeField] private float tapTriggerDistanceMeters = 0.045f;
+    [SerializeField] private float tapReleaseDistanceMeters = 0.07f;
+    [SerializeField] private float tapPlanarMarginMeters = 0.025f;
     [SerializeField] private float selectionCooldownSeconds = 0.55f;
     [SerializeField, Range(0f, 1f)] private float hoverHapticAmplitude = 0.2f;
     [SerializeField] private float hoverHapticDuration = 0.015f;
@@ -73,7 +73,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         public float physicalWidthMeters;
         public bool hasPose;
         public Vector3 tvecOpenCV;
-        public Matrix4x4 rotOpenCV;
         public Vector2[] cornersTopDownUV; // TL, TR, BR, BL in [0..1]
     }
 
@@ -102,13 +101,18 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         public Vector3 currentPos;
         public Quaternion currentRot;
         public bool hasInitializedPose;
+        public float appearAlpha;
 
         public GameObject root;
         public Canvas canvas;
+        public CanvasGroup canvasGroup;
         public RectTransform canvasRect;
+        public Image outerGlowImage;
+        public RawImage photoImage;
         public Image borderImage;
         public Image pillBackground;
         public TextMeshProUGUI labelText;
+        public Texture2D previewTexture;
     }
 
     private NativePhotoOpenCV nativeMatcher;
@@ -119,6 +123,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private readonly List<UnityEngine.XR.InputDevice> inputDevices = new();
     private readonly NativePhotoOpenCV.NativePhotoDetection[] nativeDetectionBuffer = new NativePhotoOpenCV.NativePhotoDetection[8];
 
+    private GameObject worldCardsRoot;
     private Task<MatchTaskOutput> activeMatchTask;
     private Vector3 snapshotCamPos;
     private Quaternion snapshotCamRot;
@@ -152,6 +157,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private MemoryPalmMenu palmMenu;
 
     private Sprite roundedBorderSprite;
+    private Sprite outerGlowSprite;
     private Sprite pillBgSprite;
     private Sprite cursorRingSprite;
     private AudioSource spatialAudioSource;
@@ -162,8 +168,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private Canvas rayCursorCanvas;
 
     /// <summary>
-    /// True while the user's right-hand ray hovers a recognized photo or a fingertip
-    /// is inside close interaction proximity of a recognized photo.
+    /// True while the user's right-hand ray hovers a recognized photo card or a fingertip
+    /// is inside close interaction proximity of a recognized photo card.
     /// </summary>
     public bool IsInteractingWithPhoto { get; private set; }
 
@@ -177,6 +183,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private void Awake()
     {
         userScanEnabled = startScanningOnLaunch;
+        worldCardsRoot = new GameObject("PhotobookFloatingCardsRoot");
         ResolveReferences();
         CreateOverlayAssets();
         CreateSpatialAudio();
@@ -261,7 +268,16 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             nativeMatcher = null;
         }
 
+        foreach (var kv in slotsByMemoryIndex)
+        {
+            if (kv.Value.previewTexture != null)
+                Destroy(kv.Value.previewTexture);
+        }
+        slotsByMemoryIndex.Clear();
+
+        if (worldCardsRoot != null) Destroy(worldCardsRoot);
         if (roundedBorderSprite != null) Destroy(roundedBorderSprite.texture);
+        if (outerGlowSprite != null) Destroy(outerGlowSprite.texture);
         if (pillBgSprite != null) Destroy(pillBgSprite.texture);
         if (cursorRingSprite != null) Destroy(cursorRingSprite.texture);
         if (hoverTickClip != null) Destroy(hoverTickClip);
@@ -343,11 +359,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         if (nativeMatcher == null)
         {
-            Task<NativePhotoOpenCV> initTask = Task.Run(() =>
-            {
-                var instance = new NativePhotoOpenCV();
-                return instance;
-            });
+            Task<NativePhotoOpenCV> initTask = Task.Run(() => new NativePhotoOpenCV());
             yield return new WaitUntil(() => initTask.IsCompleted);
 
             if (initTask.Status == TaskStatus.RanToCompletion && initTask.Result != null && initTask.Result.IsAvailable)
@@ -375,7 +387,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         initStageStatus = permissionsReady ? "4/4 Opening cam…" : "Headset camera perm denied";
         pipelineInitializing = false;
-        // UpdateScanningLifecycle() owns starting/resuming cameraSource once referencesLoaded && permissionsReady.
     }
 
     private IEnumerator RetryPermissionAndStartCoroutine()
@@ -502,6 +513,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             slot.visible = false;
             slot.hoveredByRay = false;
             slot.confirmStreak = 0;
+            slot.appearAlpha = 0f;
+            slot.hasInitializedPose = false;
             if (slot.root != null && slot.root.activeSelf)
                 slot.root.SetActive(false);
         }
@@ -555,46 +568,59 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             yield return null;
 
             int maxDim = nativeMatcher != null ? 800 : 420;
-            byte[] gray = ExtractGrayscaleFromTexture(
-                tex,
-                maxDim,
-                topDown: true,
-                out int rw,
-                out int rh);
+            Color32[] topDownRgba = ExtractTopDownRgbaFromTexture(tex, maxDim, out int rw, out int rh);
             Destroy(tex);
             yield return null;
 
-            if (gray != null)
+            if (topDownRgba == null || topDownRgba.Length == 0)
+                continue;
+
+            int idx = i;
+            float physWidth = entry.physicalWidthMeters;
+            NativePhotoOpenCV engine = nativeMatcher;
+            PhotobookFeatureMatcher fallback = fallbackMatcher;
+            int curW = rw;
+            int curH = rh;
+
+            Task<(bool ok, int outW, int outH, Color32[] previewBottomUp)> indexTask = Task.Run(() =>
             {
-                int idx = i;
-                float physWidth = entry.physicalWidthMeters;
-                NativePhotoOpenCV engine = nativeMatcher;
-                PhotobookFeatureMatcher fallback = fallbackMatcher;
-                int curW = rw;
-                int curH = rh;
+                Color32[] uprightTopDown = exifOrientation != 1
+                    ? RotateBufferExif(topDownRgba, ref curW, ref curH, exifOrientation)
+                    : topDownRgba;
 
-                Task<(bool ok, int outW, int outH)> indexTask = Task.Run(() =>
+                byte[] grayTopDown = RgbaToGrayscale(uprightTopDown);
+                bool ok = engine != null
+                    ? engine.AddReferenceGray(idx, grayTopDown, curW, curH, physWidth)
+                    : fallback.RegisterReference(idx, FlipVertical(grayTopDown, curW, curH), curW, curH, physWidth);
+
+                Color32[] previewBottomUp = ok ? FlipVertical(uprightTopDown, curW, curH) : null;
+                return (ok, curW, curH, previewBottomUp);
+            });
+
+            yield return new WaitUntil(() => indexTask.IsCompleted);
+
+            if (indexTask.Status == TaskStatus.RanToCompletion && indexTask.Result.ok)
+            {
+                int finalW = indexTask.Result.outW;
+                int finalH = indexTask.Result.outH;
+
+                Texture2D previewTex = new Texture2D(finalW, finalH, TextureFormat.RGBA32, false)
                 {
-                    byte[] upright = exifOrientation != 1
-                        ? RotateGrayscaleExif(gray, ref curW, ref curH, exifOrientation)
-                        : gray;
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                previewTex.SetPixels32(indexTask.Result.previewBottomUp);
+                previewTex.Apply(false, true);
 
-                    bool ok = engine != null
-                        ? engine.AddReferenceGray(idx, upright, curW, curH, physWidth)
-                        : fallback.RegisterReference(idx, FlipVertical(upright, curW, curH), curW, curH, physWidth);
-                    return (ok, curW, curH);
-                });
+                TrackedPhotoSlot slot = EnsureSlot(i, entry, (float)finalW / finalH);
+                if (slot.previewTexture != null)
+                    Destroy(slot.previewTexture);
+                slot.previewTexture = previewTex;
+                if (slot.photoImage != null)
+                    slot.photoImage.texture = previewTex;
 
-                yield return new WaitUntil(() => indexTask.IsCompleted);
-
-                if (indexTask.Status == TaskStatus.RanToCompletion && indexTask.Result.ok)
-                {
-                    int finalW = indexTask.Result.outW;
-                    int finalH = indexTask.Result.outH;
-                    EnsureSlot(i, entry, (float)finalW / finalH);
-                    registered++;
-                    Debug.Log($"[PhotobookPhotoRecognizer] Registered ref[{i}] '{entry.displayName}' ({finalW}x{finalH}, exif={exifOrientation}).");
-                }
+                registered++;
+                Debug.Log($"[PhotobookPhotoRecognizer] Registered ref[{i}] '{entry.displayName}' ({finalW}x{finalH}, exif={exifOrientation}).");
             }
         }
 
@@ -618,14 +644,17 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         Vector3 headPos = headCamera.transform.position;
         Quaternion headRot = headCamera.transform.rotation;
 
-        if (cameraSource.TryGetExtrinsics(out Vector3 localCamPos, out Quaternion localCamRot))
+        // Validate Quest Camera2 extrinsics so an unexpected axis flip never places cards behind the head.
+        if (cameraSource.TryGetExtrinsics(out Vector3 localCamPos, out Quaternion localCamRot) &&
+            localCamPos.sqrMagnitude < 0.04f &&
+            Vector3.Dot(localCamRot * Vector3.forward, Vector3.forward) > 0.85f)
         {
             snapshotCamPos = headPos + headRot * localCamPos;
             snapshotCamRot = headRot * localCamRot;
         }
         else
         {
-            snapshotCamPos = headPos;
+            snapshotCamPos = headPos + headRot * new Vector3(-0.032f, 0f, 0.01f);
             snapshotCamRot = headRot;
         }
 
@@ -665,7 +694,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         }
         else
         {
-            // Pure-C# fallback expects bottom-up grayscale.
             byte[] bottomUp = FlipVertical(frameGray, w, h);
             activeMatchTask = Task.Run(() => RunFallbackMatch(bottomUp, w, h));
         }
@@ -720,13 +748,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 new Vector2(nd.u3, nd.v3)
             };
 
-            Matrix4x4 rotMat = Matrix4x4.identity;
-            rotMat.m00 = nd.r00; rotMat.m01 = nd.r01; rotMat.m02 = nd.r02;
-            rotMat.m10 = nd.r10; rotMat.m11 = nd.r11; rotMat.m12 = nd.r12;
-            rotMat.m20 = nd.r20; rotMat.m21 = nd.r21; rotMat.m22 = nd.r22;
-
-            Vector3 tvec = new Vector3(nd.tx, nd.ty, nd.tz);
-
             output.detections.Add(new UnifiedDetection
             {
                 memoryIndex = nd.id,
@@ -734,8 +755,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 aspectRatio = nd.aspectRatio,
                 physicalWidthMeters = physWidth,
                 hasPose = nd.hasPose == 1,
-                tvecOpenCV = tvec,
-                rotOpenCV = rotMat,
+                tvecOpenCV = new Vector3(nd.tx, nd.ty, nd.tz),
                 cornersTopDownUV = corners
             });
         }
@@ -758,7 +778,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             if (r.inlierCount > output.bestRawInliers)
                 output.bestRawInliers = r.inlierCount;
 
-            // Convert bottom-up [BL, BR, TR, TL] to top-down [TL, TR, BR, BL]
             Vector2[] tdCorners = new Vector2[4];
             tdCorners[0] = new Vector2(r.cornersUV[3].x, 1f - r.cornersUV[3].y);
             tdCorners[1] = new Vector2(r.cornersUV[2].x, 1f - r.cornersUV[2].y);
@@ -805,7 +824,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             for (int i = 0; i < output.detections.Count; i++)
             {
                 UnifiedDetection det = output.detections[i];
-                if (!TryReconstructPhotoPose(det, out Vector3 worldPos, out Quaternion worldRot))
+                if (!TryComputeFloatingCardPose(det, out Vector3 worldPos, out Quaternion worldRot))
                 {
                     lastPoseFailed = true;
                     continue;
@@ -825,17 +844,24 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                     continue;
 
                 slot.aspectRatio = det.aspectRatio;
-                slot.targetPos = worldPos;
-                slot.targetRot = worldRot;
                 slot.lastSeenTime = Time.unscaledTime;
-                slot.visible = true;
 
                 if (!slot.hasInitializedPose)
                 {
+                    slot.targetPos = worldPos;
+                    slot.targetRot = worldRot;
                     slot.currentPos = worldPos;
                     slot.currentRot = worldRot;
                     slot.hasInitializedPose = true;
                 }
+                else
+                {
+                    if (Vector3.Distance(slot.targetPos, worldPos) > cardPositionDeadzoneMeters)
+                        slot.targetPos = worldPos;
+                    slot.targetRot = worldRot;
+                }
+
+                slot.visible = true;
             }
         }
 
@@ -846,157 +872,76 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         }
     }
 
-    private bool TryReconstructPhotoPose(
+    private bool TryComputeFloatingCardPose(
         UnifiedDetection det,
-        out Vector3 worldPos,
-        out Quaternion worldRot)
+        out Vector3 cardPos,
+        out Quaternion cardRot)
     {
-        if (det.hasPose)
+        cardPos = Vector3.zero;
+        cardRot = Quaternion.identity;
+
+        Vector3 camForward = snapshotCamRot * Vector3.forward;
+        Vector3 photoWorldPos = Vector3.zero;
+        bool hasPhotoPos = false;
+
+        if (det.hasPose && det.tvecOpenCV.z >= 0.25f && det.tvecOpenCV.z <= 2.2f)
         {
-            // OpenCV camera space: +X right, +Y down, +Z forward.
-            // Unity camera space:  +X right, +Y up,   +Z forward.
             Vector3 localCenter = new Vector3(det.tvecOpenCV.x, -det.tvecOpenCV.y, det.tvecOpenCV.z);
+            photoWorldPos = snapshotCamPos + snapshotCamRot * localCenter;
+            hasPhotoPos = Vector3.Dot(photoWorldPos - snapshotCamPos, camForward) > 0.25f;
+        }
 
-            Matrix4x4 r = det.rotOpenCV;
-            Vector3 localRight = new Vector3(r.m00, -r.m10, r.m20);
-            Vector3 localUp = new Vector3(r.m01, -r.m11, r.m21);
+        if (!hasPhotoPos)
+        {
+            if (det.cornersTopDownUV == null || det.cornersTopDownUV.Length < 4 || snapshotFrameW <= 0 || snapshotFrameH <= 0)
+                return false;
 
-            if (localRight.sqrMagnitude > 1e-5f && localUp.sqrMagnitude > 1e-5f)
+            Vector3 RayForTopDownUV(Vector2 uv)
             {
-                localRight.Normalize();
-                localUp.Normalize();
-
-                // In Unity left-handed coordinates, Cross(up, right) points along -Z_obj (toward camera).
-                Vector3 localFrontNormal = Vector3.Cross(localUp, localRight).normalized;
-                if (Vector3.Dot(localFrontNormal, -localCenter) < 0f)
-                    localFrontNormal = -localFrontNormal;
-
-                worldPos = snapshotCamPos + snapshotCamRot * localCenter;
-                Vector3 worldNormal = (snapshotCamRot * localFrontNormal).normalized;
-                Vector3 worldUp = (snapshotCamRot * localUp).normalized;
-
-                // Gentle horizontal snap when photo is resting near-flat on a table/photobook.
-                float angleToUp = Vector3.Angle(worldNormal, Vector3.up);
-                if (angleToUp < horizontalSnapAngleDeg)
-                {
-                    float snapWeight = angleToUp <= horizontalFullSnapDeg
-                        ? 1f
-                        : 1f - Mathf.SmoothStep(horizontalFullSnapDeg, horizontalSnapAngleDeg, angleToUp);
-                    worldNormal = Vector3.Slerp(worldNormal, Vector3.up, snapWeight).normalized;
-                }
-
-                worldUp = Vector3.ProjectOnPlane(worldUp, worldNormal);
-                if (worldUp.sqrMagnitude < 1e-5f)
-                    worldUp = Vector3.ProjectOnPlane(snapshotCamRot * Vector3.up, worldNormal);
-                worldUp.Normalize();
-
-                // Canvas forward (+Z) points INTO the surface, so -Z (front) faces worldNormal.
-                worldPos += worldNormal * 0.002f;
-                worldRot = Quaternion.LookRotation(-worldNormal, worldUp);
-                return true;
+                float px = uv.x * snapshotFrameW;
+                float py = uv.y * snapshotFrameH;
+                float x = (px - snapshotCx) / Mathf.Max(1f, snapshotFx);
+                float y = (snapshotCy - py) / Mathf.Max(1f, snapshotFy);
+                return snapshotCamRot * new Vector3(x, y, 1f).normalized;
             }
+
+            Vector2 midLeftUV = (det.cornersTopDownUV[0] + det.cornersTopDownUV[3]) * 0.5f;
+            Vector2 midRightUV = (det.cornersTopDownUV[1] + det.cornersTopDownUV[2]) * 0.5f;
+            Vector2 centerUV = (midLeftUV + midRightUV) * 0.5f;
+
+            Vector3 rayLeft = RayForTopDownUV(midLeftUV);
+            Vector3 rayRight = RayForTopDownUV(midRightUV);
+            Vector3 rayCenter = RayForTopDownUV(centerUV);
+
+            float angleSpanRad = Vector3.Angle(rayLeft, rayRight) * Mathf.Deg2Rad;
+            float physicalWidth = det.physicalWidthMeters > 0.01f ? det.physicalWidthMeters : 0.18f;
+            float dist = angleSpanRad >= 0.03f
+                ? Mathf.Clamp(physicalWidth / (2f * Mathf.Tan(angleSpanRad * 0.5f)), minCardDepthMeters, maxCardDepthMeters)
+                : 0.75f;
+
+            photoWorldPos = snapshotCamPos + rayCenter * dist;
         }
 
-        return TryReconstructRayFallback(det, out worldPos, out worldRot);
-    }
-
-    private bool TryReconstructRayFallback(
-        UnifiedDetection det,
-        out Vector3 worldPos,
-        out Quaternion worldRot)
-    {
-        worldPos = Vector3.zero;
-        worldRot = Quaternion.identity;
-
-        if (det.cornersTopDownUV == null || det.cornersTopDownUV.Length < 4 || snapshotFrameW <= 0 || snapshotFrameH <= 0)
-            return false;
-
-        Vector3 RayForTopDownUV(Vector2 uv)
-        {
-            float px = uv.x * snapshotFrameW;
-            float py = uv.y * snapshotFrameH;
-            float x = (px - snapshotCx) / Mathf.Max(1f, snapshotFx);
-            float y = (snapshotCy - py) / Mathf.Max(1f, snapshotFy);
-            return snapshotCamRot * new Vector3(x, y, 1f).normalized;
-        }
-
-        Vector3 rTL = RayForTopDownUV(det.cornersTopDownUV[0]);
-        Vector3 rTR = RayForTopDownUV(det.cornersTopDownUV[1]);
-        Vector3 rBR = RayForTopDownUV(det.cornersTopDownUV[2]);
-        Vector3 rBL = RayForTopDownUV(det.cornersTopDownUV[3]);
-
-        Vector2 midLeftUV = (det.cornersTopDownUV[0] + det.cornersTopDownUV[3]) * 0.5f;
-        Vector2 midRightUV = (det.cornersTopDownUV[1] + det.cornersTopDownUV[2]) * 0.5f;
-        Vector2 centerUV = (midLeftUV + midRightUV) * 0.5f;
-
-        Vector3 rayLeft = RayForTopDownUV(midLeftUV);
-        Vector3 rayRight = RayForTopDownUV(midRightUV);
-        Vector3 rayCenter = RayForTopDownUV(centerUV);
-
-        float angleSpanRad = Vector3.Angle(rayLeft, rayRight) * Mathf.Deg2Rad;
-        if (angleSpanRad < 0.03f)
-            return false;
-
-        float physicalWidth = det.physicalWidthMeters > 0.01f ? det.physicalWidthMeters : 0.18f;
-        float dist = Mathf.Clamp(physicalWidth / (2f * Mathf.Tan(angleSpanRad * 0.5f)), minTableDepthMeters, maxTableDepthMeters);
-
-        Vector3 roughCenter = snapshotCamPos + rayCenter * dist;
-
-        // If the viewer is looking nearly horizontally (e.g. wall or computer screen),
-        // orient the fallback frame to face the camera upright instead of snapping flat.
-        if (Mathf.Abs(rayCenter.y) < 0.35f)
-        {
-            Vector3 toCam = (snapshotCamPos - roughCenter).normalized;
-            if (toCam.sqrMagnitude < 1e-5f)
-                toCam = -(snapshotCamRot * Vector3.forward);
-            Vector3 camUp = Vector3.ProjectOnPlane(Vector3.up, toCam);
-            if (camUp.sqrMagnitude < 1e-5f)
-                camUp = snapshotCamRot * Vector3.up;
-            worldPos = roughCenter + toCam * 0.002f;
-            worldRot = Quaternion.LookRotation(-toCam, camUp.normalized);
-            return true;
-        }
-
-        float tableY = roughCenter.y;
-
-        Vector3 pBL = IntersectRayHorizontalPlane(snapshotCamPos, rBL, tableY, roughCenter + Vector3.left * 0.05f);
-        Vector3 pBR = IntersectRayHorizontalPlane(snapshotCamPos, rBR, tableY, roughCenter + Vector3.right * 0.05f);
-        Vector3 pTL = IntersectRayHorizontalPlane(snapshotCamPos, rTL, tableY, roughCenter + Vector3.forward * 0.05f);
-
-        Vector3 rightDir = Vector3.ProjectOnPlane(pBR - pBL, Vector3.up);
-        if (rightDir.sqrMagnitude < 1e-6f)
-            rightDir = Vector3.ProjectOnPlane(snapshotCamRot * Vector3.right, Vector3.up);
-        rightDir.Normalize();
-
-        Vector3 topDir = Vector3.ProjectOnPlane(pTL - pBL, Vector3.up);
-        topDir = Vector3.ProjectOnPlane(topDir, rightDir);
-        if (topDir.sqrMagnitude < 1e-6f)
-            topDir = Vector3.Cross(rightDir, Vector3.up);
+        Vector3 toPhoto = photoWorldPos - snapshotCamPos;
+        float distFromCam = toPhoto.magnitude;
+        if (distFromCam < 0.05f)
+            photoWorldPos = snapshotCamPos + camForward * 0.75f;
         else
-            topDir.Normalize();
+            photoWorldPos = snapshotCamPos + (toPhoto / distFromCam) * Mathf.Clamp(distFromCam, minCardDepthMeters, maxCardDepthMeters);
 
-        if (Vector3.Dot(Vector3.Cross(rightDir, topDir), Vector3.up) < 0f)
-            topDir = -topDir;
+        float widthM = det.physicalWidthMeters > 0.01f ? det.physicalWidthMeters : 0.18f;
+        float heightM = widthM / Mathf.Max(0.3f, det.aspectRatio);
 
-        worldPos = roughCenter + Vector3.up * 0.002f;
-        worldRot = Quaternion.LookRotation(-Vector3.up, topDir);
+        // Float the glowing copy directly above the recognized photo, facing the user cleanly.
+        cardPos = photoWorldPos + Vector3.up * (heightM * 0.55f + cardElevationMarginMeters);
+
+        Vector3 awayFromUser = cardPos - snapshotCamPos;
+        awayFromUser.y *= 0.35f;
+        if (awayFromUser.sqrMagnitude < 1e-5f)
+            awayFromUser = camForward;
+
+        cardRot = Quaternion.LookRotation(awayFromUser.normalized, Vector3.up);
         return true;
-    }
-
-    private static Vector3 IntersectRayHorizontalPlane(
-        Vector3 rayOrigin,
-        Vector3 rayDir,
-        float planeY,
-        Vector3 fallback)
-    {
-        if (Mathf.Abs(rayDir.y) < 0.04f)
-            return fallback;
-
-        float t = (planeY - rayOrigin.y) / rayDir.y;
-        if (t <= 0.05f || t > 3.5f)
-            return fallback;
-
-        return rayOrigin + rayDir * t;
     }
 
     private void UpdateSlotTransformsAndVisibility()
@@ -1007,15 +952,32 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         foreach (var kv in slotsByMemoryIndex)
         {
             TrackedPhotoSlot slot = kv.Value;
-            bool shouldShow = IsScanningActive && slot.visible && (now - slot.lastSeenTime) <= trackingTimeoutSeconds;
-            if (!shouldShow)
+            if (!IsScanningActive)
             {
                 slot.visible = false;
+                slot.appearAlpha = 0f;
                 if (slot.root.activeSelf)
                     slot.root.SetActive(false);
                 slot.hoveredByRay = false;
-                if ((now - slot.lastSeenTime) > trackingTimeoutSeconds)
-                    slot.confirmStreak = 0;
+                slot.confirmStreak = 0;
+                continue;
+            }
+
+            if (slot.visible && (now - slot.lastSeenTime) > trackingTimeoutSeconds)
+            {
+                slot.visible = false;
+                slot.confirmStreak = 0;
+            }
+
+            float targetAlpha = slot.visible ? 1f : 0f;
+            slot.appearAlpha = Mathf.MoveTowards(slot.appearAlpha, targetAlpha, Time.deltaTime * (slot.visible ? 5.5f : 3.5f));
+
+            if (!slot.visible && slot.appearAlpha <= 0.01f)
+            {
+                if (slot.root.activeSelf)
+                    slot.root.SetActive(false);
+                slot.hoveredByRay = false;
+                slot.hasInitializedPose = false;
                 continue;
             }
 
@@ -1024,34 +986,41 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
             slot.currentPos = Vector3.Lerp(slot.currentPos, slot.targetPos, tLerp);
             slot.currentRot = Quaternion.Slerp(slot.currentRot, slot.targetRot, tLerp);
-            slot.root.transform.SetPositionAndRotation(slot.currentPos, slot.currentRot);
+
+            float bobOffset = Mathf.Sin(now * cardHoverBobSpeed + slot.memoryIndex) * cardHoverBobAmplitude;
+            slot.root.transform.SetPositionAndRotation(slot.currentPos + Vector3.up * bobOffset, slot.currentRot);
+
+            float scaleBoost = slot.hoveredByRay ? 1.045f : 1.0f;
+            float animScale = Mathf.Lerp(0.88f, 1.0f, slot.appearAlpha) * scaleBoost;
+            slot.root.transform.localScale = Vector3.one * (0.001f * animScale);
+
+            if (slot.canvasGroup != null)
+                slot.canvasGroup.alpha = slot.appearAlpha;
 
             float widthMm = slot.physicalWidthMeters * 1000f;
-            float heightMm = widthMm / Mathf.Max(0.25f, slot.aspectRatio);
+            float heightMm = widthMm / Mathf.Max(0.3f, slot.aspectRatio);
             slot.canvasRect.sizeDelta = new Vector2(widthMm, heightMm);
 
-            bool isActiveMemory = libraryController != null &&
-                                  libraryController.IsMemoryVisible &&
-                                  libraryController.ActiveIndex == slot.memoryIndex;
+            float pulse = 0.78f + 0.22f * Mathf.Sin(now * 3.0f);
+            if (slot.borderImage != null)
+            {
+                slot.borderImage.color = slot.hoveredByRay
+                    ? new Color(0.65f, 0.92f, 1f, 1f)
+                    : new Color(1f, 1f, 1f, 0.92f * pulse);
+            }
 
-            float pulse = 0.72f + 0.28f * Mathf.Sin(now * 3.2f);
-            Color borderColor;
-            if (slot.hoveredByRay)
-                borderColor = new Color(1f, 1f, 1f, 1f);
-            else if (isActiveMemory)
-                borderColor = new Color(0.75f, 0.92f, 1f, 0.95f);
-            else
-                borderColor = new Color(1f, 1f, 1f, 0.85f * pulse);
-
-            slot.borderImage.color = borderColor;
+            if (slot.outerGlowImage != null)
+            {
+                slot.outerGlowImage.color = slot.hoveredByRay
+                    ? new Color(0.45f, 0.85f, 1f, 0.58f)
+                    : new Color(0.85f, 0.95f, 1f, 0.36f * pulse);
+            }
 
             if (slot.labelText != null)
             {
-                slot.labelText.text = isActiveMemory
-                    ? $"{slot.displayName}  ·  Active"
-                    : slot.hoveredByRay
-                        ? $"Pinch or Tap  ·  {slot.displayName}"
-                        : slot.displayName;
+                slot.labelText.text = slot.hoveredByRay
+                    ? $"Open {slot.displayName}"
+                    : $"{slot.displayName}  ·  Pinch or Tap";
             }
         }
     }
@@ -1102,9 +1071,12 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 TriggerPhotoSelection(slot, isLeftHand: false);
         }
 
+        float now = Time.unscaledTime;
         if (bestRaySlot != null)
         {
             bestRaySlot.hoveredByRay = true;
+            // Keep the floating copy alive while the user is actively pointing at it.
+            bestRaySlot.lastSeenTime = Mathf.Max(bestRaySlot.lastSeenTime, now - trackingTimeoutSeconds + 1.5f);
 
             if (hoveredMemoryIndex != bestRaySlot.memoryIndex)
             {
@@ -1135,23 +1107,26 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         Transform t = slot.root.transform;
         Vector3 local = Quaternion.Inverse(t.rotation) * (fingerWorldPos - t.position);
         float halfW = slot.physicalWidthMeters * 0.5f + tapPlanarMarginMeters;
-        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + tapPlanarMarginMeters;
+        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.3f, slot.aspectRatio)) * 0.5f + tapPlanarMarginMeters;
 
-        // -Z in local slot space points OUT of the front of the printed photograph.
-        float heightAbovePage = -local.z;
-        bool withinPlanarBounds = Mathf.Abs(local.x) <= halfW && Mathf.Abs(local.y) <= halfH;
+        // -Z in local canvas space points toward the viewer.
+        float distInFront = -local.z;
+        bool withinPlanarBounds = Mathf.Abs(local.x) <= halfW && local.y >= -(halfH + 0.045f) && local.y <= halfH;
 
-        if (withinPlanarBounds && heightAbovePage > -0.02f && heightAbovePage <= 0.14f)
+        if (withinPlanarBounds && distInFront > -0.04f && distInFront <= 0.16f)
+        {
             nearPhotoFlag = true;
+            slot.lastSeenTime = Mathf.Max(slot.lastSeenTime, Time.unscaledTime - trackingTimeoutSeconds + 1.5f);
+        }
 
         if (!fingerArmed)
         {
-            if (!withinPlanarBounds || heightAbovePage >= tapReleaseDistanceMeters)
+            if (!withinPlanarBounds || distInFront >= tapReleaseDistanceMeters)
                 fingerArmed = true;
             return false;
         }
 
-        if (withinPlanarBounds && heightAbovePage >= -0.015f && heightAbovePage <= tapTriggerDistanceMeters)
+        if (withinPlanarBounds && distInFront >= -0.025f && distInFront <= tapTriggerDistanceMeters)
         {
             fingerArmed = false;
             return true;
@@ -1177,9 +1152,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         Vector3 point = ray.origin + ray.direction * enter;
         Vector3 local = Quaternion.Inverse(t.rotation) * (point - t.position);
 
-        float halfW = slot.physicalWidthMeters * 0.5f + 0.025f;
-        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.25f, slot.aspectRatio)) * 0.5f + 0.025f;
-        if (Mathf.Abs(local.x) > halfW || Mathf.Abs(local.y) > halfH)
+        float halfW = slot.physicalWidthMeters * 0.5f + 0.035f;
+        float halfH = (slot.physicalWidthMeters / Mathf.Max(0.3f, slot.aspectRatio)) * 0.5f + 0.035f;
+        if (Mathf.Abs(local.x) > halfW || local.y < -(halfH + 0.045f) || local.y > halfH)
             return false;
 
         hitDistance = enter;
@@ -1193,43 +1168,39 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             return;
 
         lastSelectionTime = Time.unscaledTime;
-        TriggerSelectFeedback(slot.currentPos, isLeftHand);
+        Vector3 spawnPos = slot.currentPos;
+        TriggerSelectFeedback(spawnPos, isLeftHand);
+
+        // Immediately dissolve/clear the floating copy into the Gaussian Splat.
+        slot.visible = false;
+        slot.appearAlpha = 0f;
+        slot.hoveredByRay = false;
+        slot.confirmStreak = 0;
+        slot.hasInitializedPose = false;
+        if (slot.root != null && slot.root.activeSelf)
+            slot.root.SetActive(false);
+
+        hoveredMemoryIndex = -1;
+        IsInteractingWithPhoto = false;
+        UpdateRayCursor(false, Vector3.zero, Quaternion.identity, false);
 
         if (libraryController == null)
             return;
 
-        Vector3 photoNormal = -(slot.currentRot * Vector3.forward);
-        Vector3 photoUp = slot.currentRot * Vector3.up;
-        Vector3 horizontalNormal = Vector3.ProjectOnPlane(photoNormal, Vector3.up);
-        float wallBlend = 1f - Mathf.Clamp01(Mathf.Abs(Vector3.Dot(photoNormal, Vector3.up)));
-
-        Vector3 splatPos = slot.currentPos
-                         + Vector3.up * splatElevationMeters
-                         + photoUp * (splatForwardOffsetMeters * (1f - wallBlend))
-                         + (horizontalNormal.sqrMagnitude > 1e-4f
-                             ? horizontalNormal.normalized * (0.28f * wallBlend)
-                             : Vector3.zero);
-
         Vector3 lookDir = headCamera != null
-            ? Vector3.ProjectOnPlane(headCamera.transform.position - splatPos, Vector3.up)
-            : -photoUp;
+            ? Vector3.ProjectOnPlane(headCamera.transform.position - spawnPos, Vector3.up)
+            : -(slot.currentRot * Vector3.forward);
 
         if (lookDir.sqrMagnitude < 1e-5f)
             lookDir = Vector3.forward;
 
         Quaternion splatRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, 180f);
-        libraryController.SelectMemoryAtPose(slot.memoryIndex, splatPos, splatRot);
+        libraryController.SelectMemoryAtPose(slot.memoryIndex, spawnPos, splatRot);
     }
 
     private void UpdateDiagnosticStatus()
     {
-        if (pipelineInitializing)
-        {
-            DiagnosticStatus = initStageStatus;
-            return;
-        }
-
-        if (!pipelineStarted)
+        if (pipelineInitializing || !pipelineStarted)
         {
             DiagnosticStatus = initStageStatus;
             return;
@@ -1276,62 +1247,96 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         float safeAspect = Mathf.Max(0.3f, aspectRatio);
 
         GameObject root = new GameObject($"RecognizedPhoto_{memoryIndex}_{entry.displayName}", typeof(RectTransform));
-        root.transform.SetParent(transform, false);
+        root.transform.SetParent(worldCardsRoot != null ? worldCardsRoot.transform : null, false);
         root.SetActive(false);
 
         Canvas canvas = root.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 40;
+
+        CanvasGroup canvasGroup = root.AddComponent<CanvasGroup>();
+        canvasGroup.alpha = 0f;
 
         RectTransform canvasRect = root.GetComponent<RectTransform>();
         canvasRect.sizeDelta = new Vector2(widthMeters * 1000f, (widthMeters / safeAspect) * 1000f);
         canvasRect.localScale = Vector3.one * 0.001f;
 
+        // Soft outer luminous halo
+        GameObject haloGo = new GameObject("OuterGlowHalo", typeof(RectTransform));
+        haloGo.transform.SetParent(root.transform, false);
+        RectTransform haloRect = haloGo.GetComponent<RectTransform>();
+        haloRect.anchorMin = Vector2.zero;
+        haloRect.anchorMax = Vector2.one;
+        haloRect.offsetMin = new Vector2(-22f, -22f);
+        haloRect.offsetMax = new Vector2(22f, 22f);
+
+        Image haloImg = haloGo.AddComponent<Image>();
+        haloImg.sprite = outerGlowSprite;
+        haloImg.type = Image.Type.Sliced;
+        haloImg.raycastTarget = false;
+        haloImg.color = new Color(0.85f, 0.95f, 1f, 0.36f);
+
+        // Upright glowing copy of the recognized digital photograph
+        GameObject photoGo = new GameObject("PhotoCopy", typeof(RectTransform));
+        photoGo.transform.SetParent(root.transform, false);
+        RectTransform photoRect = photoGo.GetComponent<RectTransform>();
+        photoRect.anchorMin = Vector2.zero;
+        photoRect.anchorMax = Vector2.one;
+        photoRect.offsetMin = Vector2.zero;
+        photoRect.offsetMax = Vector2.zero;
+
+        RawImage photoImg = photoGo.AddComponent<RawImage>();
+        photoImg.color = Color.white;
+        photoImg.raycastTarget = false;
+
+        // Crisp glowing white rounded border frame around the floating copy
         GameObject borderGo = new GameObject("GlowBorder", typeof(RectTransform));
         borderGo.transform.SetParent(root.transform, false);
         RectTransform borderRect = borderGo.GetComponent<RectTransform>();
         borderRect.anchorMin = Vector2.zero;
         borderRect.anchorMax = Vector2.one;
-        borderRect.offsetMin = new Vector2(-6f, -6f);
-        borderRect.offsetMax = new Vector2(6f, 6f);
+        borderRect.offsetMin = new Vector2(-5f, -5f);
+        borderRect.offsetMax = new Vector2(5f, 5f);
 
         Image borderImg = borderGo.AddComponent<Image>();
         borderImg.sprite = roundedBorderSprite;
         borderImg.type = Image.Type.Sliced;
         borderImg.raycastTarget = false;
-        borderImg.color = new Color(1f, 1f, 1f, 0.85f);
+        borderImg.color = new Color(1f, 1f, 1f, 0.92f);
 
-        GameObject pillGo = new GameObject("LabelPill", typeof(RectTransform));
+        // Frosted dark visionOS action pill centered just below the floating photo
+        GameObject pillGo = new GameObject("ActionPill", typeof(RectTransform));
         pillGo.transform.SetParent(root.transform, false);
         RectTransform pillRect = pillGo.GetComponent<RectTransform>();
-        pillRect.anchorMin = new Vector2(0.5f, 1f);
-        pillRect.anchorMax = new Vector2(0.5f, 1f);
-        pillRect.pivot = new Vector2(0.5f, 0f);
-        pillRect.anchoredPosition = new Vector2(0f, 8f);
-        pillRect.sizeDelta = new Vector2(150f, 24f);
+        pillRect.anchorMin = new Vector2(0.5f, 0f);
+        pillRect.anchorMax = new Vector2(0.5f, 0f);
+        pillRect.pivot = new Vector2(0.5f, 1f);
+        pillRect.anchoredPosition = new Vector2(0f, -10f);
+        pillRect.sizeDelta = new Vector2(220f, 32f);
 
         Image pillBg = pillGo.AddComponent<Image>();
         pillBg.sprite = pillBgSprite;
         pillBg.type = Image.Type.Sliced;
         pillBg.raycastTarget = false;
-        pillBg.color = new Color(0.06f, 0.07f, 0.09f, 0.84f);
+        pillBg.color = new Color(0.06f, 0.07f, 0.09f, 0.88f);
 
         GameObject labelGo = new GameObject("LabelText", typeof(RectTransform));
         labelGo.transform.SetParent(pillGo.transform, false);
         RectTransform labelRect = labelGo.GetComponent<RectTransform>();
         labelRect.anchorMin = Vector2.zero;
         labelRect.anchorMax = Vector2.one;
-        labelRect.offsetMin = new Vector2(10f, 2f);
-        labelRect.offsetMax = new Vector2(-10f, -2f);
+        labelRect.offsetMin = new Vector2(12f, 3f);
+        labelRect.offsetMax = new Vector2(-12f, -3f);
 
         TextMeshProUGUI labelText = labelGo.AddComponent<TextMeshProUGUI>();
-        labelText.text = entry.displayName;
-        labelText.fontSize = 11f;
+        labelText.text = $"{entry.displayName}  ·  Pinch or Tap";
+        labelText.fontSize = 12f;
         labelText.fontStyle = FontStyles.Bold;
         labelText.alignment = TextAlignmentOptions.Center;
         labelText.color = Color.white;
         labelText.enableAutoSizing = true;
-        labelText.fontSizeMin = 7f;
-        labelText.fontSizeMax = 11f;
+        labelText.fontSizeMin = 8f;
+        labelText.fontSizeMax = 13f;
         labelText.raycastTarget = false;
 
         TrackedPhotoSlot slot = new TrackedPhotoSlot
@@ -1342,7 +1347,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             aspectRatio = safeAspect,
             root = root,
             canvas = canvas,
+            canvasGroup = canvasGroup,
             canvasRect = canvasRect,
+            outerGlowImage = haloImg,
+            photoImage = photoImg,
             borderImage = borderImg,
             pillBackground = pillBg,
             labelText = labelText
@@ -1355,11 +1363,11 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private void CreateRayCursor()
     {
         rayCursorObj = new GameObject("PhotobookRayCursor", typeof(RectTransform));
-        rayCursorObj.transform.SetParent(transform, false);
+        rayCursorObj.transform.SetParent(worldCardsRoot != null ? worldCardsRoot.transform : null, false);
 
         rayCursorCanvas = rayCursorObj.AddComponent<Canvas>();
         rayCursorCanvas.renderMode = RenderMode.WorldSpace;
-        rayCursorCanvas.sortingOrder = 10;
+        rayCursorCanvas.sortingOrder = 60;
 
         RectTransform rt = rayCursorObj.GetComponent<RectTransform>();
         rt.sizeDelta = new Vector2(22f, 22f);
@@ -1388,7 +1396,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (!rayCursorObj.activeSelf)
             rayCursorObj.SetActive(true);
 
-        Vector3 offset = planeRot * new Vector3(0f, 0f, -0.004f);
+        Vector3 offset = planeRot * new Vector3(0f, 0f, -0.005f);
         rayCursorObj.transform.SetPositionAndRotation(hitPos + offset, planeRot);
 
         float scale = pinching ? 0.00078f : 0.001f;
@@ -1516,6 +1524,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private void CreateOverlayAssets()
     {
         roundedBorderSprite = CreateHollowRoundedBorderSprite(64, 16, 6);
+        outerGlowSprite = CreateSoftGlowSprite(64, 22);
         pillBgSprite = CreateSolidRoundedSprite(48, 12);
         cursorRingSprite = CreateRingCursorSprite(64);
     }
@@ -1548,10 +1557,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         return "file://" + combined;
     }
 
-    private static byte[] ExtractGrayscaleFromTexture(
+    private static Color32[] ExtractTopDownRgbaFromTexture(
         Texture2D source,
         int maxDim,
-        bool topDown,
         out int dstW,
         out int dstH)
     {
@@ -1573,39 +1581,27 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         RenderTexture.active = prev;
         RenderTexture.ReleaseTemporary(rt);
 
-        Color32[] pixels = readable.GetPixels32();
+        Color32[] bottomUp = readable.GetPixels32();
         Destroy(readable);
+        return FlipVertical(bottomUp, dstW, dstH);
+    }
 
-        byte[] gray = new byte[pixels.Length];
-        if (!topDown)
+    private static byte[] RgbaToGrayscale(Color32[] rgba)
+    {
+        byte[] gray = new byte[rgba.Length];
+        for (int i = 0; i < rgba.Length; i++)
         {
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                Color32 c = pixels[i];
-                gray[i] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
-            }
-            return gray;
-        }
-
-        // Flip rows from Unity bottom-up Texture2D layout to OpenCV top-down layout.
-        for (int y = 0; y < dstH; y++)
-        {
-            int srcRow = (dstH - 1 - y) * dstW;
-            int dstRow = y * dstW;
-            for (int x = 0; x < dstW; x++)
-            {
-                Color32 c = pixels[srcRow + x];
-                gray[dstRow + x] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
-            }
+            Color32 c = rgba[i];
+            gray[i] = (byte)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
         }
         return gray;
     }
 
-    private static byte[] FlipVertical(byte[] src, int w, int h)
+    private static T[] FlipVertical<T>(T[] src, int w, int h)
     {
-        byte[] dst = new byte[w * h];
+        T[] dst = new T[w * h];
         for (int y = 0; y < h; y++)
-            Buffer.BlockCopy(src, (h - 1 - y) * w, dst, y * w, w);
+            Array.Copy(src, (h - 1 - y) * w, dst, y * w, w);
         return dst;
     }
 
@@ -1686,14 +1682,14 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         return 1;
     }
 
-    private static byte[] RotateGrayscaleExif(byte[] src, ref int w, ref int h, int orientation)
+    private static T[] RotateBufferExif<T>(T[] src, ref int w, ref int h, int orientation)
     {
         if (src == null || w <= 0 || h <= 0)
             return src;
 
         if (orientation == 3)
         {
-            byte[] dst = new byte[src.Length];
+            T[] dst = new T[src.Length];
             for (int y = 0; y < h; y++)
             {
                 int srcRow = y * w;
@@ -1706,10 +1702,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         if (orientation == 6)
         {
-            // 90 deg clockwise
             int newW = h;
             int newH = w;
-            byte[] dst = new byte[src.Length];
+            T[] dst = new T[src.Length];
             for (int y = 0; y < h; y++)
             {
                 int srcRow = y * w;
@@ -1724,10 +1719,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         if (orientation == 8)
         {
-            // 90 deg counter-clockwise
             int newW = h;
             int newH = w;
-            byte[] dst = new byte[src.Length];
+            T[] dst = new T[src.Length];
             for (int y = 0; y < h; y++)
             {
                 int srcRow = y * w;
@@ -1740,6 +1734,49 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         }
 
         return src;
+    }
+
+    private static Sprite CreateSoftGlowSprite(int size, int cornerRadius)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+
+        Color32[] pixels = new Color32[size * size];
+        float half = (size - 1) * 0.5f;
+        float r = cornerRadius;
+        float b = half - r;
+        float falloff = Mathf.Max(8f, cornerRadius * 0.9f);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float px = Mathf.Abs(x - half) - b;
+                float py = Mathf.Abs(y - half) - b;
+                float outside = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f));
+                float inside = Mathf.Min(Mathf.Max(px, py), 0f);
+                float signedDist = outside + inside - (r - falloff);
+
+                float alpha = signedDist <= 0f ? 1f : Mathf.Pow(Mathf.Clamp01(1f - signedDist / falloff), 2.2f);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply();
+
+        float border = cornerRadius + 2;
+        return Sprite.Create(
+            tex,
+            new Rect(0, 0, size, size),
+            new Vector2(0.5f, 0.5f),
+            100f,
+            0,
+            SpriteMeshType.FullRect,
+            new Vector4(border, border, border, border));
     }
 
     private static Sprite CreateHollowRoundedBorderSprite(int size, int cornerRadius, int thickness)
