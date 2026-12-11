@@ -14,7 +14,6 @@ public sealed class QuestCamera2Source : IDisposable
     public bool HasExtrinsics { get; private set; }
     public int FrameWidth { get; private set; }
     public int FrameHeight { get; private set; }
-    public long FrameSequence { get; private set; }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
     private AndroidJavaObject bridge;
@@ -24,28 +23,19 @@ public sealed class QuestCamera2Source : IDisposable
     private Vector3 localPosUnity;
     private Quaternion localRotUnity = Quaternion.identity;
     private float nextMetaPollTime;
-    private float nextStatusPollTime;
     private byte[] reusableFrameBuffer;
 
     public void StartCamera(int requestedWidth, int requestedHeight)
     {
-        try
+        EnsureBridge();
+        if (bridge == null || unityActivity == null)
         {
-            EnsureBridge();
-            if (bridge == null || unityActivity == null)
-            {
-                Status = "Camera2 bridge unavailable";
-                return;
-            }
+            Status = "Camera2 bridge unavailable";
+            return;
+        }
 
-            bridge.Call("startCamera", unityActivity, requestedWidth, requestedHeight);
-            RefreshState(force: true);
-        }
-        catch (Exception e)
-        {
-            IsRunning = false;
-            Status = $"JNI start err: {e.Message}";
-        }
+        bridge.Call("startCamera", unityActivity, requestedWidth, requestedHeight);
+        RefreshState();
     }
 
     public void Pause()
@@ -53,21 +43,18 @@ public sealed class QuestCamera2Source : IDisposable
         if (bridge == null)
             return;
 
-        try
-        {
-            bridge.Call("pauseCamera");
-            RefreshState(force: true);
-        }
-        catch (Exception e)
-        {
-            IsRunning = false;
-            Status = $"JNI pause err: {e.Message}";
-        }
+        bridge.Call("pauseCamera");
+        RefreshState();
     }
 
     public void Resume(int requestedWidth, int requestedHeight)
     {
-        StartCamera(requestedWidth, requestedHeight);
+        EnsureBridge();
+        if (bridge == null || unityActivity == null)
+            return;
+
+        bridge.Call("resumeCamera", unityActivity);
+        RefreshState();
     }
 
     public void Stop()
@@ -75,21 +62,8 @@ public sealed class QuestCamera2Source : IDisposable
         if (bridge == null)
             return;
 
-        try
-        {
-            bridge.Call("stopCamera");
-            RefreshState(force: true);
-        }
-        catch (Exception e)
-        {
-            IsRunning = false;
-            Status = $"JNI stop err: {e.Message}";
-        }
-    }
-
-    public void PollStatusIfDue()
-    {
-        RefreshState(force: false);
+        bridge.Call("stopCamera");
+        RefreshState();
     }
 
     public bool TryAcquireLatestFrame(out byte[] grayTopDown, out int width, out int height, out long seq)
@@ -102,37 +76,29 @@ public sealed class QuestCamera2Source : IDisposable
         if (bridge == null)
             return false;
 
-        try
-        {
-            RefreshState(force: true);
-            if (!IsRunning)
-                return false;
-
-            long currentSeq = FrameSequence;
-            if (currentSeq <= 0 || currentSeq == lastSequence)
-                return false;
-
-            sbyte[] signedFrame = bridge.Call<sbyte[]>("copyLatestGrayscaleFrame");
-            int expectedBytes = FrameWidth * FrameHeight;
-            if (signedFrame == null || FrameWidth < 32 || FrameHeight < 32 || signedFrame.Length < expectedBytes)
-                return false;
-
-            if (reusableFrameBuffer == null || reusableFrameBuffer.Length != expectedBytes)
-                reusableFrameBuffer = new byte[expectedBytes];
-
-            Buffer.BlockCopy(signedFrame, 0, reusableFrameBuffer, 0, expectedBytes);
-            lastSequence = currentSeq;
-            grayTopDown = reusableFrameBuffer;
-            width = FrameWidth;
-            height = FrameHeight;
-            seq = currentSeq;
-            return true;
-        }
-        catch (Exception e)
-        {
-            Status = $"JNI frame err: {e.Message}";
+        RefreshState();
+        if (!IsRunning)
             return false;
-        }
+
+        long currentSeq = bridge.Call<long>("getFrameSequence");
+        if (currentSeq <= 0 || currentSeq == lastSequence)
+            return false;
+
+        sbyte[] signedFrame = bridge.Call<sbyte[]>("copyLatestGrayscaleFrame");
+        int expectedBytes = FrameWidth * FrameHeight;
+        if (signedFrame == null || FrameWidth < 32 || FrameHeight < 32 || signedFrame.Length < expectedBytes)
+            return false;
+
+        if (reusableFrameBuffer == null || reusableFrameBuffer.Length != expectedBytes)
+            reusableFrameBuffer = new byte[expectedBytes];
+
+        Buffer.BlockCopy(signedFrame, 0, reusableFrameBuffer, 0, expectedBytes);
+        lastSequence = currentSeq;
+        grayTopDown = reusableFrameBuffer;
+        width = FrameWidth;
+        height = FrameHeight;
+        seq = currentSeq;
+        return true;
     }
 
     public bool TryGetIntrinsics(out float outFx, out float outFy, out float outCx, out float outCy)
@@ -186,21 +152,15 @@ public sealed class QuestCamera2Source : IDisposable
         }
     }
 
-    private void RefreshState(bool force)
+    private void RefreshState()
     {
         if (bridge == null)
             return;
-
-        if (!force && Time.unscaledTime < nextStatusPollTime)
-            return;
-
-        nextStatusPollTime = Time.unscaledTime + 0.25f;
 
         IsRunning = bridge.Call<bool>("isRunning");
         Status = bridge.Call<string>("getStatus") ?? "Unknown";
         FrameWidth = bridge.Call<int>("getFrameWidth");
         FrameHeight = bridge.Call<int>("getFrameHeight");
-        FrameSequence = bridge.Call<long>("getFrameSequence");
 
         if (Time.unscaledTime >= nextMetaPollTime || (!HasIntrinsics && IsRunning))
         {
@@ -296,10 +256,6 @@ public sealed class QuestCamera2Source : IDisposable
         }
         IsRunning = false;
         Status = "Stopped";
-    }
-
-    public void PollStatusIfDue()
-    {
     }
 
     public bool TryAcquireLatestFrame(out byte[] grayTopDown, out int width, out int height, out long seq)

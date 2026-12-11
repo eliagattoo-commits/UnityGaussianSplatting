@@ -19,8 +19,8 @@
 namespace {
 
 constexpr int kMaxRefDimension = 800;
-constexpr int kMaxFrameDimension = 960;
-constexpr int kOrbFeatures = 1800;
+constexpr int kMaxFrameDimension = 720;
+constexpr int kOrbFeatures = 1600;
 
 struct Features {
     std::vector<cv::KeyPoint> points;
@@ -89,7 +89,7 @@ bool IsValidConvexQuad(const std::vector<cv::Point2f>& pts, int frameW, int fram
     const double quadArea = 0.5 * std::abs(area2);
     const double frameArea = static_cast<double>(frameW) * static_cast<double>(frameH);
     const double areaRatio = quadArea / std::max(1.0, frameArea);
-    return areaRatio >= 0.003 && areaRatio <= 1.5;
+    return areaRatio >= 0.008 && areaRatio <= 1.5;
 }
 
 bool ComputePoseIPPE(
