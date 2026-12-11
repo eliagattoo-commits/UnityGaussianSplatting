@@ -18,6 +18,7 @@ import android.media.ImageReader;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.util.Log;
 import android.util.Size;
 import android.view.Surface;
@@ -27,46 +28,46 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Native Android Camera2 bridge for Meta Quest 3 Passthrough Camera API.
- * Captures top-down Y-plane grayscale frames plus scaled intrinsics and
- * Quest camera-to-head extrinsics without requiring Meta MRUK.
+ * Non-blocking Android Camera2 bridge for Meta Quest 3 Passthrough Camera API.
+ * All Camera2 open/close/configure operations execute exclusively on a dedicated
+ * HandlerThread so Unity's main thread never blocks or deadlocks (preventing ANRs).
  */
 public final class QuestCamera2Bridge {
     private static final String TAG = "QuestCamera2Bridge";
     private static final String PERMISSION_HEADSET_CAMERA = "horizonos.permission.HEADSET_CAMERA";
     private static final String KEY_CAMERA_SOURCE = "com.meta.extra_metadata.camera_source";
     private static final String KEY_CAMERA_POSITION = "com.meta.extra_metadata.position";
+    private static final long MIN_COPY_INTERVAL_MS = 140L;
 
+    private final Object threadInitLock = new Object();
     private final Object frameLock = new Object();
-    private final Object stateLock = new Object();
 
     private HandlerThread backgroundThread;
     private Handler backgroundHandler;
+
+    // Accessed only on backgroundHandler:
     private CameraManager cameraManager;
     private CameraDevice cameraDevice;
     private CameraCaptureSession captureSession;
     private ImageReader imageReader;
+    private byte[] backBuffer;
+    private long lastCopyUptimeMs;
 
-    private String selectedCameraId;
-    private int requestedWidth = 1280;
-    private int requestedHeight = 960;
-    private int frameWidth;
-    private int frameHeight;
+    // Shared immutable/volatile state read lock-free from Unity main thread:
+    private volatile boolean desiredActive;
+    private volatile int lifecycleGeneration;
+    private volatile boolean isRunning;
+    private volatile String status = "Idle";
+    private volatile int requestedWidth = 800;
+    private volatile int requestedHeight = 600;
+    private volatile int frameWidth;
+    private volatile int frameHeight;
+    private volatile long frameSequence;
 
     private byte[] frontBuffer;
-    private byte[] backBuffer;
-    private long frameSequence;
 
-    private volatile boolean isRunning;
-    private volatile boolean isPaused;
-    private volatile String status = "Idle";
-
-    // Intrinsics scaled to the chosen output buffer [fx, fy, cx, cy]
-    private final float[] intrinsics = new float[4];
-    private volatile boolean hasIntrinsics;
-
-    // Extrinsics [tx, ty, tz, qx, qy, qz, qw, validFlag]
-    private final float[] extrinsics = new float[8];
+    private volatile float[] intrinsicsSnapshot;
+    private volatile float[] extrinsicsSnapshot = new float[8];
 
     public void startCamera(Activity activity, int reqWidth, int reqHeight) {
         if (activity == null) {
@@ -74,122 +75,60 @@ public final class QuestCamera2Bridge {
             return;
         }
 
-        synchronized (stateLock) {
-            requestedWidth = Math.max(320, Math.min(1280, reqWidth));
-            requestedHeight = Math.max(240, Math.min(960, reqHeight));
-            isPaused = false;
+        final Context appContext = activity.getApplicationContext();
+        final int clampedW = Math.max(320, Math.min(1280, reqWidth));
+        final int clampedH = Math.max(240, Math.min(960, reqHeight));
 
-            if (!hasCameraPermission(activity)) {
-                status = "Waiting for camera permission";
-                return;
-            }
+        requestedWidth = clampedW;
+        requestedHeight = clampedH;
 
-            if (cameraDevice != null && isRunning) {
-                return;
-            }
-
-            closeInternalLocked();
-            startBackgroundThreadLocked();
-
-            cameraManager = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
-            if (cameraManager == null) {
-                status = "CameraManager unavailable";
-                return;
-            }
-
-            try {
-                selectedCameraId = selectBestCameraId(cameraManager);
-                if (selectedCameraId == null) {
-                    status = "No camera device found";
-                    return;
-                }
-
-                CameraCharacteristics chars = cameraManager.getCameraCharacteristics(selectedCameraId);
-                Size chosenSize = chooseOutputSize(chars, requestedWidth, requestedHeight);
-                frameWidth = chosenSize.getWidth();
-                frameHeight = chosenSize.getHeight();
-
-                frontBuffer = new byte[frameWidth * frameHeight];
-                backBuffer = new byte[frameWidth * frameHeight];
-                frameSequence = 0L;
-
-                extractIntrinsics(chars, frameWidth, frameHeight);
-                extractExtrinsics(chars);
-
-                imageReader = ImageReader.newInstance(frameWidth, frameHeight, ImageFormat.YUV_420_888, 2);
-                imageReader.setOnImageAvailableListener(this::onImageAvailable, backgroundHandler);
-
-                status = "Opening camera " + selectedCameraId + " (" + frameWidth + "x" + frameHeight + ")";
-                cameraManager.openCamera(selectedCameraId, new CameraDevice.StateCallback() {
-                    @Override
-                    public void onOpened(CameraDevice camera) {
-                        synchronized (stateLock) {
-                            if (isPaused) {
-                                camera.close();
-                                return;
-                            }
-                            cameraDevice = camera;
-                            createCaptureSessionLocked(chars);
-                        }
-                    }
-
-                    @Override
-                    public void onDisconnected(CameraDevice camera) {
-                        synchronized (stateLock) {
-                            isRunning = false;
-                            status = "Camera disconnected";
-                            camera.close();
-                            if (cameraDevice == camera) {
-                                cameraDevice = null;
-                            }
-                        }
-                    }
-
-                    @Override
-                    public void onError(CameraDevice camera, int error) {
-                        synchronized (stateLock) {
-                            isRunning = false;
-                            status = "Camera error " + error;
-                            camera.close();
-                            if (cameraDevice == camera) {
-                                cameraDevice = null;
-                            }
-                        }
-                    }
-                }, backgroundHandler);
-            } catch (SecurityException se) {
-                status = "Camera permission denied";
-                Log.w(TAG, "SecurityException opening camera", se);
-            } catch (Exception e) {
-                status = "Camera start failed: " + e.getMessage();
-                Log.w(TAG, "Exception starting camera", e);
-            }
+        if (!hasCameraPermission(activity)) {
+            desiredActive = false;
+            lifecycleGeneration++;
+            status = "Waiting for headset camera permission";
+            return;
         }
+
+        desiredActive = true;
+        final int gen = ++lifecycleGeneration;
+        status = "Starting camera…";
+
+        Handler h = ensureBackgroundHandler();
+        h.post(() -> startCameraOnBgThread(appContext, clampedW, clampedH, gen));
     }
 
     public void pauseCamera() {
-        synchronized (stateLock) {
-            isPaused = true;
-            closeInternalLocked();
-            status = "Camera paused";
+        desiredActive = false;
+        final int gen = ++lifecycleGeneration;
+        isRunning = false;
+        status = "Camera paused";
+
+        Handler h = getBackgroundHandlerIfStarted();
+        if (h != null) {
+            h.post(() -> {
+                if (lifecycleGeneration == gen || !desiredActive) {
+                    closeInternalOnBgThread();
+                }
+            });
         }
     }
 
     public void resumeCamera(Activity activity) {
-        synchronized (stateLock) {
-            isPaused = false;
-            if (cameraDevice == null) {
-                startCamera(activity, requestedWidth, requestedHeight);
-            }
-        }
+        startCamera(activity, requestedWidth, requestedHeight);
     }
 
     public void stopCamera() {
-        synchronized (stateLock) {
-            isPaused = true;
-            closeInternalLocked();
-            stopBackgroundThreadLocked();
-            status = "Camera stopped";
+        desiredActive = false;
+        lifecycleGeneration++;
+        isRunning = false;
+        status = "Camera stopped";
+
+        Handler h = getBackgroundHandlerIfStarted();
+        if (h != null) {
+            h.post(() -> {
+                closeInternalOnBgThread();
+                stopBackgroundThreadOnBgThread();
+            });
         }
     }
 
@@ -210,9 +149,7 @@ public final class QuestCamera2Bridge {
     }
 
     public long getFrameSequence() {
-        synchronized (frameLock) {
-            return frameSequence;
-        }
+        return frameSequence;
     }
 
     public byte[] copyLatestGrayscaleFrame() {
@@ -227,23 +164,278 @@ public final class QuestCamera2Bridge {
     }
 
     public float[] getIntrinsics() {
-        if (!hasIntrinsics) {
-            return null;
-        }
-        return new float[]{intrinsics[0], intrinsics[1], intrinsics[2], intrinsics[3]};
+        return intrinsicsSnapshot;
     }
 
     public float[] getExtrinsics() {
-        return new float[]{
-            extrinsics[0], extrinsics[1], extrinsics[2],
-            extrinsics[3], extrinsics[4], extrinsics[5], extrinsics[6],
-            extrinsics[7]
-        };
+        return extrinsicsSnapshot;
     }
 
-    private static boolean hasCameraPermission(Activity activity) {
-        boolean hasHeadset = activity.checkSelfPermission(PERMISSION_HEADSET_CAMERA) == PackageManager.PERMISSION_GRANTED;
-        boolean hasCamera = activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    private Handler ensureBackgroundHandler() {
+        synchronized (threadInitLock) {
+            if (backgroundThread == null) {
+                backgroundThread = new HandlerThread("QuestCamera2Bridge");
+                backgroundThread.start();
+                backgroundHandler = new Handler(backgroundThread.getLooper());
+            }
+            return backgroundHandler;
+        }
+    }
+
+    private Handler getBackgroundHandlerIfStarted() {
+        synchronized (threadInitLock) {
+            return backgroundHandler;
+        }
+    }
+
+    private void stopBackgroundThreadOnBgThread() {
+        synchronized (threadInitLock) {
+            if (backgroundThread != null) {
+                backgroundThread.quitSafely();
+                backgroundThread = null;
+                backgroundHandler = null;
+            }
+        }
+    }
+
+    private void startCameraOnBgThread(Context appContext, int reqW, int reqH, int gen) {
+        if (!desiredActive || gen != lifecycleGeneration) {
+            return;
+        }
+
+        if (cameraDevice != null && isRunning && frameWidth > 0 && frameHeight > 0) {
+            return;
+        }
+
+        closeInternalOnBgThread();
+
+        cameraManager = (CameraManager) appContext.getSystemService(Context.CAMERA_SERVICE);
+        if (cameraManager == null) {
+            status = "CameraManager unavailable";
+            return;
+        }
+
+        try {
+            String chosenId = selectBestCameraId(cameraManager);
+            if (chosenId == null) {
+                status = "No camera device found";
+                return;
+            }
+
+            CameraCharacteristics chars = cameraManager.getCameraCharacteristics(chosenId);
+            Size chosenSize = chooseOutputSize(chars, reqW, reqH);
+            int w = chosenSize.getWidth();
+            int h = chosenSize.getHeight();
+
+            synchronized (frameLock) {
+                frameWidth = w;
+                frameHeight = h;
+                frontBuffer = new byte[w * h];
+                frameSequence = 0L;
+            }
+            backBuffer = new byte[w * h];
+            lastCopyUptimeMs = 0L;
+
+            extractIntrinsics(chars, w, h);
+            extractExtrinsics(chars);
+
+            imageReader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 2);
+            imageReader.setOnImageAvailableListener(this::onImageAvailable, backgroundHandler);
+
+            status = "Opening cam " + chosenId + " (" + w + "x" + h + ")";
+            cameraManager.openCamera(chosenId, new CameraDevice.StateCallback() {
+                @Override
+                public void onOpened(CameraDevice camera) {
+                    if (!desiredActive || gen != lifecycleGeneration) {
+                        camera.close();
+                        return;
+                    }
+                    cameraDevice = camera;
+                    createCaptureSessionOnBgThread(chars, w, h, gen);
+                }
+
+                @Override
+                public void onDisconnected(CameraDevice camera) {
+                    isRunning = false;
+                    status = "Camera disconnected";
+                    camera.close();
+                    if (cameraDevice == camera) {
+                        cameraDevice = null;
+                    }
+                }
+
+                @Override
+                public void onError(CameraDevice camera, int error) {
+                    isRunning = false;
+                    status = "Camera error " + error;
+                    camera.close();
+                    if (cameraDevice == camera) {
+                        cameraDevice = null;
+                    }
+                }
+            }, backgroundHandler);
+        } catch (SecurityException se) {
+            isRunning = false;
+            status = "Camera permission denied";
+            Log.w(TAG, "SecurityException opening camera", se);
+        } catch (Exception e) {
+            isRunning = false;
+            status = "Camera start failed: " + e.getMessage();
+            Log.w(TAG, "Exception starting camera", e);
+        }
+    }
+
+    private void createCaptureSessionOnBgThread(CameraCharacteristics chars, int w, int h, int gen) {
+        if (cameraDevice == null || imageReader == null || !desiredActive || gen != lifecycleGeneration) {
+            closeInternalOnBgThread();
+            return;
+        }
+        try {
+            Surface surface = imageReader.getSurface();
+            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            builder.addTarget(surface);
+
+            int[] afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+            if (afModes != null) {
+                for (int mode : afModes) {
+                    if (mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) {
+                        builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                        break;
+                    }
+                }
+            }
+            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+
+            cameraDevice.createCaptureSession(
+                Collections.singletonList(surface),
+                new CameraCaptureSession.StateCallback() {
+                    @Override
+                    public void onConfigured(CameraCaptureSession session) {
+                        if (cameraDevice == null || !desiredActive || gen != lifecycleGeneration) {
+                            session.close();
+                            return;
+                        }
+                        captureSession = session;
+                        try {
+                            captureSession.setRepeatingRequest(builder.build(), null, backgroundHandler);
+                            isRunning = true;
+                            status = "Live " + w + "x" + h;
+                        } catch (Exception e) {
+                            isRunning = false;
+                            status = "Capture start failed: " + e.getMessage();
+                        }
+                    }
+
+                    @Override
+                    public void onConfigureFailed(CameraCaptureSession session) {
+                        isRunning = false;
+                        status = "Camera session config failed";
+                    }
+                },
+                backgroundHandler
+            );
+        } catch (Exception e) {
+            isRunning = false;
+            status = "Session create failed: " + e.getMessage();
+        }
+    }
+
+    private void onImageAvailable(ImageReader reader) {
+        Image image = null;
+        try {
+            image = reader.acquireLatestImage();
+            if (image == null || !desiredActive) {
+                return;
+            }
+
+            long nowMs = SystemClock.uptimeMillis();
+            if (frameSequence > 0L && (nowMs - lastCopyUptimeMs) < MIN_COPY_INTERVAL_MS) {
+                return;
+            }
+
+            Image.Plane[] planes = image.getPlanes();
+            if (planes == null || planes.length == 0) {
+                return;
+            }
+
+            int w = image.getWidth();
+            int h = image.getHeight();
+            if (w != frameWidth || h != frameHeight || backBuffer == null || backBuffer.length != w * h) {
+                return;
+            }
+
+            Image.Plane yPlane = planes[0];
+            ByteBuffer buf = yPlane.getBuffer();
+            int rowStride = yPlane.getRowStride();
+            int pixelStride = yPlane.getPixelStride();
+
+            if (pixelStride == 1 && rowStride == w) {
+                buf.rewind();
+                buf.get(backBuffer, 0, w * h);
+            } else if (pixelStride == 1) {
+                for (int y = 0; y < h; y++) {
+                    buf.position(y * rowStride);
+                    buf.get(backBuffer, y * w, w);
+                }
+            } else {
+                for (int y = 0; y < h; y++) {
+                    int rowBase = y * rowStride;
+                    int dstBase = y * w;
+                    for (int x = 0; x < w; x++) {
+                        backBuffer[dstBase + x] = buf.get(rowBase + x * pixelStride);
+                    }
+                }
+            }
+
+            lastCopyUptimeMs = nowMs;
+            long seq;
+            synchronized (frameLock) {
+                byte[] tmp = frontBuffer;
+                frontBuffer = backBuffer;
+                backBuffer = tmp;
+                seq = frameSequence + 1L;
+                frameSequence = seq;
+            }
+            if (seq == 1L) {
+                Log.i(TAG, "First Camera2 frame received: " + w + "x" + h);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Frame read exception", e);
+        } finally {
+            if (image != null) {
+                image.close();
+            }
+        }
+    }
+
+    private void closeInternalOnBgThread() {
+        isRunning = false;
+        if (captureSession != null) {
+            try {
+                captureSession.close();
+            } catch (Exception ignored) {
+            }
+            captureSession = null;
+        }
+        if (cameraDevice != null) {
+            try {
+                cameraDevice.close();
+            } catch (Exception ignored) {
+            }
+            cameraDevice = null;
+        }
+        if (imageReader != null) {
+            try {
+                imageReader.close();
+            } catch (Exception ignored) {
+            }
+            imageReader = null;
+        }
+    }
+
+    private static boolean hasCameraPermission(Context context) {
+        boolean hasHeadset = context.checkSelfPermission(PERMISSION_HEADSET_CAMERA) == PackageManager.PERMISSION_GRANTED;
+        boolean hasCamera = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
         String mfr = Build.MANUFACTURER != null ? Build.MANUFACTURER : "";
         boolean isMetaDevice = mfr.equalsIgnoreCase("Oculus") || mfr.equalsIgnoreCase("Meta");
         Log.i(TAG, "Permissions check: HEADSET_CAMERA=" + hasHeadset + ", CAMERA=" + hasCamera + ", manufacturer=" + mfr);
@@ -344,10 +536,10 @@ public final class QuestCamera2Bridge {
     }
 
     private void extractIntrinsics(CameraCharacteristics chars, int outW, int outH) {
-        hasIntrinsics = false;
         float[] cal = chars.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION);
         Rect active = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
         if (cal == null || cal.length < 4 || active == null || active.width() <= 0 || active.height() <= 0) {
+            intrinsicsSnapshot = null;
             return;
         }
 
@@ -372,194 +564,21 @@ public final class QuestCamera2Bridge {
         float scaleX = outW / cropW;
         float scaleY = outH / cropH;
 
-        intrinsics[0] = cal[0] * scaleX;
-        intrinsics[1] = cal[1] * scaleY;
-        intrinsics[2] = (cal[2] - cropOffX) * scaleX;
-        intrinsics[3] = (cal[3] - cropOffY) * scaleY;
-        hasIntrinsics = intrinsics[0] > 1f && intrinsics[1] > 1f;
+        float fx = cal[0] * scaleX;
+        float fy = cal[1] * scaleY;
+        float cx = (cal[2] - cropOffX) * scaleX;
+        float cy = (cal[3] - cropOffY) * scaleY;
+
+        intrinsicsSnapshot = (fx > 1f && fy > 1f) ? new float[]{fx, fy, cx, cy} : null;
     }
 
     private void extractExtrinsics(CameraCharacteristics chars) {
         float[] t = chars.get(CameraCharacteristics.LENS_POSE_TRANSLATION);
         float[] r = chars.get(CameraCharacteristics.LENS_POSE_ROTATION);
         if (t != null && t.length >= 3 && r != null && r.length >= 4) {
-            extrinsics[0] = t[0];
-            extrinsics[1] = t[1];
-            extrinsics[2] = t[2];
-            extrinsics[3] = r[0];
-            extrinsics[4] = r[1];
-            extrinsics[5] = r[2];
-            extrinsics[6] = r[3];
-            extrinsics[7] = 1.0f;
+            extrinsicsSnapshot = new float[]{t[0], t[1], t[2], r[0], r[1], r[2], r[3], 1.0f};
         } else {
-            for (int i = 0; i < 8; i++) {
-                extrinsics[i] = 0f;
-            }
-        }
-    }
-
-    private void createCaptureSessionLocked(CameraCharacteristics chars) {
-        if (cameraDevice == null || imageReader == null) {
-            return;
-        }
-        try {
-            Surface surface = imageReader.getSurface();
-            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            builder.addTarget(surface);
-
-            int[] afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
-            if (afModes != null) {
-                for (int mode : afModes) {
-                    if (mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) {
-                        builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                        break;
-                    }
-                }
-            }
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-
-            cameraDevice.createCaptureSession(
-                Collections.singletonList(surface),
-                new CameraCaptureSession.StateCallback() {
-                    @Override
-                    public void onConfigured(CameraCaptureSession session) {
-                        synchronized (stateLock) {
-                            if (cameraDevice == null || isPaused) {
-                                session.close();
-                                return;
-                            }
-                            captureSession = session;
-                            try {
-                                captureSession.setRepeatingRequest(builder.build(), null, backgroundHandler);
-                                isRunning = true;
-                                status = "Live " + frameWidth + "x" + frameHeight;
-                            } catch (Exception e) {
-                                isRunning = false;
-                                status = "Capture start failed: " + e.getMessage();
-                            }
-                        }
-                    }
-
-                    @Override
-                    public void onConfigureFailed(CameraCaptureSession session) {
-                        synchronized (stateLock) {
-                            isRunning = false;
-                            status = "Camera session config failed";
-                        }
-                    }
-                },
-                backgroundHandler
-            );
-        } catch (Exception e) {
-            isRunning = false;
-            status = "Session create failed: " + e.getMessage();
-        }
-    }
-
-    private void onImageAvailable(ImageReader reader) {
-        Image image = null;
-        try {
-            image = reader.acquireLatestImage();
-            if (image == null) {
-                return;
-            }
-
-            Image.Plane[] planes = image.getPlanes();
-            if (planes == null || planes.length == 0) {
-                return;
-            }
-
-            int w = image.getWidth();
-            int h = image.getHeight();
-            if (w != frameWidth || h != frameHeight || backBuffer == null || backBuffer.length != w * h) {
-                return;
-            }
-
-            Image.Plane yPlane = planes[0];
-            ByteBuffer buf = yPlane.getBuffer();
-            int rowStride = yPlane.getRowStride();
-            int pixelStride = yPlane.getPixelStride();
-
-            if (pixelStride == 1 && rowStride == w) {
-                buf.rewind();
-                buf.get(backBuffer, 0, w * h);
-            } else if (pixelStride == 1) {
-                for (int y = 0; y < h; y++) {
-                    buf.position(y * rowStride);
-                    buf.get(backBuffer, y * w, w);
-                }
-            } else {
-                for (int y = 0; y < h; y++) {
-                    int rowBase = y * rowStride;
-                    int dstBase = y * w;
-                    for (int x = 0; x < w; x++) {
-                        backBuffer[dstBase + x] = buf.get(rowBase + x * pixelStride);
-                    }
-                }
-            }
-
-            long seq;
-            synchronized (frameLock) {
-                byte[] tmp = frontBuffer;
-                frontBuffer = backBuffer;
-                backBuffer = tmp;
-                frameSequence++;
-                seq = frameSequence;
-            }
-            if (seq == 1L) {
-                Log.i(TAG, "First Camera2 frame received: " + w + "x" + h);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Frame read exception", e);
-        } finally {
-            if (image != null) {
-                image.close();
-            }
-        }
-    }
-
-    private void closeInternalLocked() {
-        isRunning = false;
-        if (captureSession != null) {
-            try {
-                captureSession.close();
-            } catch (Exception ignored) {
-            }
-            captureSession = null;
-        }
-        if (cameraDevice != null) {
-            try {
-                cameraDevice.close();
-            } catch (Exception ignored) {
-            }
-            cameraDevice = null;
-        }
-        if (imageReader != null) {
-            try {
-                imageReader.close();
-            } catch (Exception ignored) {
-            }
-            imageReader = null;
-        }
-    }
-
-    private void startBackgroundThreadLocked() {
-        if (backgroundThread == null) {
-            backgroundThread = new HandlerThread("QuestCamera2Bridge");
-            backgroundThread.start();
-            backgroundHandler = new Handler(backgroundThread.getLooper());
-        }
-    }
-
-    private void stopBackgroundThreadLocked() {
-        if (backgroundThread != null) {
-            backgroundThread.quitSafely();
-            try {
-                backgroundThread.join(500);
-            } catch (InterruptedException ignored) {
-            }
-            backgroundThread = null;
-            backgroundHandler = null;
+            extrinsicsSnapshot = new float[8];
         }
     }
 }

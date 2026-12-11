@@ -31,8 +31,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private Camera headCamera;
 
     [Header("Camera & Matching")]
-    [SerializeField] private int requestedCameraWidth = 1280;
-    [SerializeField] private int requestedCameraHeight = 960;
+    [SerializeField] private int requestedCameraWidth = 800;
+    [SerializeField] private int requestedCameraHeight = 600;
     [SerializeField] private float recognitionIntervalSeconds = 0.22f;
     [SerializeField] private float cameraHorizontalFovDeg = 88f;
     [SerializeField] private float trackingTimeoutSeconds = 2.6f;
@@ -133,6 +133,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private bool permissionCoroutineRunning;
     private bool referencesLoaded;
     private bool userScanEnabled = true;
+    private bool appPaused;
     private bool cameraPausedByLifecycle = true;
     private bool prevRightPinch;
     private int hoveredMemoryIndex = -1;
@@ -165,7 +166,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private void Awake()
     {
         ResolveReferences();
-        InitMatcherBackend();
         CreateOverlayAssets();
         CreateSpatialAudio();
         CreateRayCursor();
@@ -213,15 +213,11 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private void OnApplicationPause(bool paused)
     {
+        appPaused = paused;
         if (paused)
         {
             cameraSource.Pause();
             cameraPausedByLifecycle = true;
-        }
-        else if (referencesLoaded && permissionsReady && ShouldScanNow(out _))
-        {
-            cameraSource.Resume(requestedCameraWidth, requestedCameraHeight);
-            cameraPausedByLifecycle = false;
         }
     }
 
@@ -266,17 +262,6 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         StartCoroutine(RetryPermissionAndStartCoroutine());
     }
 
-    private void InitMatcherBackend()
-    {
-        nativeMatcher = new NativePhotoOpenCV();
-        if (!nativeMatcher.IsAvailable)
-        {
-            Debug.Log($"[PhotobookPhotoRecognizer] Native OpenCV unavailable ({nativeMatcher.UnavailableReason}); using pure-C# fallback.");
-            nativeMatcher.Dispose();
-            nativeMatcher = null;
-        }
-    }
-
     private void ResolveReferences()
     {
         if (libraryController == null)
@@ -315,28 +300,39 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private IEnumerator InitializePipelineCoroutine()
     {
+        if (nativeMatcher == null)
+        {
+            Task<NativePhotoOpenCV> initTask = Task.Run(() =>
+            {
+                var instance = new NativePhotoOpenCV();
+                return instance;
+            });
+            yield return new WaitUntil(() => initTask.IsCompleted);
+
+            if (initTask.Status == TaskStatus.RanToCompletion && initTask.Result != null && initTask.Result.IsAvailable)
+            {
+                nativeMatcher = initTask.Result;
+            }
+            else
+            {
+                string reason = initTask.Status == TaskStatus.RanToCompletion
+                    ? initTask.Result?.UnavailableReason
+                    : initTask.Exception?.InnerException?.Message;
+                initTask.Result?.Dispose();
+                Debug.Log($"[PhotobookPhotoRecognizer] Native OpenCV unavailable ({reason}); using pure-C# fallback.");
+            }
+        }
+
         yield return StartCoroutine(LoadReferenceTargetsCoroutine());
         referencesLoaded = true;
 
         yield return StartCoroutine(EnsureQuestCameraPermissionsCoroutine());
-        if (!permissionsReady)
-            yield break;
-
-        if (ShouldScanNow(out _))
-        {
-            cameraSource.StartCamera(requestedCameraWidth, requestedCameraHeight);
-            cameraPausedByLifecycle = false;
-        }
+        // UpdateScanningLifecycle() owns starting/resuming cameraSource once referencesLoaded && permissionsReady.
     }
 
     private IEnumerator RetryPermissionAndStartCoroutine()
     {
         yield return StartCoroutine(EnsureQuestCameraPermissionsCoroutine());
-        if (permissionsReady && ShouldScanNow(out _))
-        {
-            cameraSource.StartCamera(requestedCameraWidth, requestedCameraHeight);
-            cameraPausedByLifecycle = false;
-        }
     }
 
     private IEnumerator EnsureQuestCameraPermissionsCoroutine()
@@ -381,6 +377,12 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
     private bool ShouldScanNow(out string pauseReason)
     {
+        if (appPaused)
+        {
+            pauseReason = "Paused";
+            return false;
+        }
+
         if (!referencesLoaded)
         {
             pauseReason = "Loading references…";
@@ -502,6 +504,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 Debug.LogWarning($"[PhotobookPhotoRecognizer] Could not decode reference '{entry.referenceImagePath}'.");
                 continue;
             }
+            yield return null;
 
             int maxDim = nativeMatcher != null ? 800 : 420;
             byte[] gray = ExtractGrayscaleFromTexture(
@@ -511,29 +514,39 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 out int rw,
                 out int rh);
             Destroy(tex);
+            yield return null;
 
-            if (gray != null && exifOrientation != 1)
-                gray = RotateGrayscaleExif(gray, ref rw, ref rh, exifOrientation);
-
-            bool added = false;
             if (gray != null)
             {
-                if (nativeMatcher != null)
-                {
-                    added = nativeMatcher.AddReferenceGray(i, gray, rw, rh, entry.physicalWidthMeters);
-                }
-                else
-                {
-                    byte[] bottomUp = FlipVertical(gray, rw, rh);
-                    added = fallbackMatcher.RegisterReference(i, bottomUp, rw, rh, entry.physicalWidthMeters);
-                }
-            }
+                int idx = i;
+                float physWidth = entry.physicalWidthMeters;
+                NativePhotoOpenCV engine = nativeMatcher;
+                PhotobookFeatureMatcher fallback = fallbackMatcher;
+                int curW = rw;
+                int curH = rh;
 
-            if (added)
-            {
-                EnsureSlot(i, entry, (float)rw / rh);
-                registered++;
-                Debug.Log($"[PhotobookPhotoRecognizer] Registered ref[{i}] '{entry.displayName}' ({rw}x{rh}, exif={exifOrientation}).");
+                Task<(bool ok, int outW, int outH)> indexTask = Task.Run(() =>
+                {
+                    byte[] upright = exifOrientation != 1
+                        ? RotateGrayscaleExif(gray, ref curW, ref curH, exifOrientation)
+                        : gray;
+
+                    bool ok = engine != null
+                        ? engine.AddReferenceGray(idx, upright, curW, curH, physWidth)
+                        : fallback.RegisterReference(idx, FlipVertical(upright, curW, curH), curW, curH, physWidth);
+                    return (ok, curW, curH);
+                });
+
+                yield return new WaitUntil(() => indexTask.IsCompleted);
+
+                if (indexTask.Status == TaskStatus.RanToCompletion && indexTask.Result.ok)
+                {
+                    int finalW = indexTask.Result.outW;
+                    int finalH = indexTask.Result.outH;
+                    EnsureSlot(i, entry, (float)finalW / finalH);
+                    registered++;
+                    Debug.Log($"[PhotobookPhotoRecognizer] Registered ref[{i}] '{entry.displayName}' ({finalW}x{finalH}, exif={exifOrientation}).");
+                }
             }
         }
 
@@ -548,6 +561,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         if (Time.unscaledTime - lastMatchDispatchTime < recognitionIntervalSeconds)
             return;
+
+        lastMatchDispatchTime = Time.unscaledTime;
 
         if (!cameraSource.TryAcquireLatestFrame(out byte[] frameGray, out int w, out int h, out _))
             return;
@@ -1146,6 +1161,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
                 visibleCount++;
         }
 
+        cameraSource.PollStatusIfDue();
         string backend = nativeMatcher != null ? "CV" : "C#";
         string camLabel = cameraSource.IsRunning && cameraSource.FrameWidth > 0
             ? $"{cameraSource.FrameWidth}×{cameraSource.FrameHeight} #{cameraSource.FrameSequence}"
