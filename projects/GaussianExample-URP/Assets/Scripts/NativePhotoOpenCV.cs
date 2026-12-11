@@ -122,6 +122,18 @@ public sealed class NativePhotoOpenCV : IDisposable
         return count;
     }
 
+    public void GetLastDebug(out int uniqueMatches, out int inliers, out int stage)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            uniqueMatches = 0;
+            inliers = 0;
+            stage = 0;
+            return;
+        }
+        photo_get_last_debug(handle, out uniqueMatches, out inliers, out stage);
+    }
+
     public void Dispose()
     {
         if (handle == IntPtr.Zero)
@@ -174,4 +186,11 @@ public sealed class NativePhotoOpenCV : IDisposable
         [In, Out] NativePhotoDetection[] outDetections,
         int maxDetections,
         out int outBestRawInliers);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void photo_get_last_debug(
+        IntPtr matcher,
+        out int outUnique,
+        out int outInliers,
+        out int outStage);
 }

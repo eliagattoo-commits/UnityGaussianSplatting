@@ -197,6 +197,9 @@ struct Matcher {
     cv::Ptr<cv::ORB> orb = cv::ORB::create(kOrbFeatures);
     cv::BFMatcher matcher{cv::NORM_HAMMING};
     std::map<int, Features> references;
+    int lastBestUnique = 0;
+    int lastBestInliers = 0;
+    int lastBestStage = 0;
 
     Features extractGray(const uint8_t* grayTopDown, int width, int height, int maxDim, float* outScale) const {
         cv::Mat gray(height, width, CV_8UC1, const_cast<uint8_t*>(grayTopDown));
@@ -236,7 +239,17 @@ struct Matcher {
         float ratio,
         float reprojectionPx,
         DetectionRecord& outRecord,
-        int& bestRawInliers) const {
+        int& bestRawInliers,
+        int& bestUniqueOut,
+        int& bestStageOut) const {
+        auto recordDebug = [&](int uniq, int inl, int stage) {
+            if (inl > bestRawInliers || (inl == bestRawInliers && stage > bestStageOut)) {
+                bestRawInliers = inl;
+                bestUniqueOut = uniq;
+                bestStageOut = stage;
+            }
+        };
+
         if (reference.descriptors.empty() || frame.descriptors.empty()) {
             return false;
         }
@@ -257,7 +270,9 @@ struct Matcher {
             }
         }
 
-        if (unique.size() < 4) {
+        const int uniqueCount = static_cast<int>(unique.size());
+        if (uniqueCount < 4) {
+            recordDebug(uniqueCount, 0, 0);
             return false;
         }
 
@@ -273,15 +288,18 @@ struct Matcher {
         cv::Mat mask;
         cv::Mat H = cv::findHomography(source, target, cv::RANSAC, reprojectionPx, mask);
         if (H.empty() || mask.empty()) {
+            recordDebug(uniqueCount, 0, 0);
             return false;
         }
 
         const int inliers = cv::countNonZero(mask);
-        if (inliers > bestRawInliers) {
-            bestRawInliers = inliers;
+        if (inliers < minInliers) {
+            recordDebug(uniqueCount, inliers, 0);
+            return false;
         }
 
-        if (inliers < minInliers || static_cast<float>(inliers) < minInlierFraction * static_cast<float>(unique.size())) {
+        if (minInlierFraction > 0.0f && static_cast<float>(inliers) < minInlierFraction * static_cast<float>(uniqueCount)) {
+            recordDebug(uniqueCount, inliers, 1);
             return false;
         }
 
@@ -294,12 +312,14 @@ struct Matcher {
         }
 
         if (consistent.size() < 4) {
+            recordDebug(uniqueCount, inliers, 2);
             return false;
         }
 
         std::vector<cv::Point2f> coverage;
         cv::convexHull(consistent, coverage);
-        if (cv::contourArea(coverage) < 0.012 * static_cast<double>(reference.size.area())) {
+        if (cv::contourArea(coverage) < 0.010 * static_cast<double>(reference.size.area())) {
+            recordDebug(uniqueCount, inliers, 2);
             return false;
         }
 
@@ -315,8 +335,11 @@ struct Matcher {
         std::vector<cv::Point2f> imgCorners;
         cv::perspectiveTransform(refCorners, imgCorners, H);
         if (!IsValidConvexQuad(imgCorners, frame.size.width, frame.size.height)) {
+            recordDebug(uniqueCount, inliers, 3);
             return false;
         }
+
+        recordDebug(uniqueCount, inliers, 4);
 
         outRecord = {};
         outRecord.id = id;
@@ -420,6 +443,12 @@ EXPORT int photo_match_multi_gray(
         if (outBestRawInliers != nullptr) {
             *outBestRawInliers = 0;
         }
+        if (matcher != nullptr) {
+            matcher->lastBestUnique = 0;
+            matcher->lastBestInliers = 0;
+            matcher->lastBestStage = 0;
+        }
+
         if (matcher == nullptr || grayTopDown == nullptr || width < 32 || height < 32 ||
             outDetections == nullptr || maxDetections <= 0) {
             return -1;
@@ -440,6 +469,8 @@ EXPORT int photo_match_multi_gray(
         const float scaledCy = cy * scale;
 
         int bestRaw = 0;
+        int bestUnique = 0;
+        int bestStage = 0;
         std::vector<DetectionRecord> detections;
         detections.reserve(matcher->references.size());
 
@@ -458,10 +489,16 @@ EXPORT int photo_match_multi_gray(
                     ratio,
                     reprojectionPx,
                     rec,
-                    bestRaw)) {
+                    bestRaw,
+                    bestUnique,
+                    bestStage)) {
                 detections.push_back(rec);
             }
         }
+
+        matcher->lastBestUnique = bestUnique;
+        matcher->lastBestInliers = bestRaw;
+        matcher->lastBestStage = bestStage;
 
         if (outBestRawInliers != nullptr) {
             *outBestRawInliers = bestRaw;
@@ -506,6 +543,22 @@ EXPORT int photo_match_multi_gray(
     } catch (...) {
         return -2;
     }
+}
+
+EXPORT void photo_get_last_debug(
+    Matcher* matcher,
+    int* outUnique,
+    int* outInliers,
+    int* outStage) noexcept {
+    if (matcher == nullptr) {
+        if (outUnique) *outUnique = 0;
+        if (outInliers) *outInliers = 0;
+        if (outStage) *outStage = 0;
+        return;
+    }
+    if (outUnique) *outUnique = matcher->lastBestUnique;
+    if (outInliers) *outInliers = matcher->lastBestInliers;
+    if (outStage) *outStage = matcher->lastBestStage;
 }
 
 }  // extern "C"

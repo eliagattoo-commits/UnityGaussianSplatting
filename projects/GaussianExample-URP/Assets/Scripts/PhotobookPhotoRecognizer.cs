@@ -37,12 +37,12 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private float recognitionIntervalSeconds = 0.22f;
     [SerializeField] private float cameraHorizontalFovDeg = 88f;
     [SerializeField] private float trackingTimeoutSeconds = 2.6f;
-    [SerializeField, Range(1, 5)] private int framesToConfirm = 2;
+    [SerializeField, Range(1, 5)] private int framesToConfirm = 1;
 
     [Header("OpenCV Matching Thresholds")]
-    [SerializeField] private int minimumInliers = 12;
-    [SerializeField, Range(0.02f, 0.9f)] private float minimumInlierFraction = 0.08f;
-    [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.78f;
+    [SerializeField] private int minimumInliers = 14;
+    [SerializeField, Range(0f, 0.9f)] private float minimumInlierFraction = 0.0f;
+    [SerializeField, Range(0.5f, 0.95f)] private float loweRatio = 0.75f;
     [SerializeField] private float reprojectionPixels = 5.0f;
 
     [Header("3D Placement")]
@@ -81,6 +81,8 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     {
         public List<UnifiedDetection> detections;
         public int bestRawInliers;
+        public int debugUnique;
+        public int debugStage;
     }
 
     private class TrackedPhotoSlot
@@ -130,6 +132,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private float lastMatchDispatchTime;
     private float lastSelectionTime = -10f;
     private int lastBestInliers;
+    private int lastDebugUnique;
+    private int lastDebugStage;
+    private bool lastPoseFailed;
     private bool permissionsReady;
     private bool permissionCoroutineRunning;
     private bool referencesLoaded;
@@ -689,7 +694,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             minInliers, minFraction, ratio, reprojectionPx,
             detBuf, out int bestRaw);
 
-        output.bestRawInliers = bestRaw;
+        engine.GetLastDebug(out int dbgUnique, out int dbgInliers, out int dbgStage);
+        output.bestRawInliers = Mathf.Max(bestRaw, dbgInliers);
+        output.debugUnique = dbgUnique;
+        output.debugStage = dbgStage;
         if (count <= 0)
             return output;
 
@@ -780,6 +788,9 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
 
         activeMatchTask = null;
         lastBestInliers = output.bestRawInliers;
+        lastDebugUnique = output.debugUnique;
+        lastDebugStage = output.debugStage;
+        lastPoseFailed = false;
 
         if (!IsScanningActive)
             return;
@@ -791,7 +802,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             {
                 UnifiedDetection det = output.detections[i];
                 if (!TryReconstructPhotoPose(det, out Vector3 worldPos, out Quaternion worldRot))
+                {
+                    lastPoseFailed = true;
                     continue;
+                }
 
                 if (!slotsByMemoryIndex.TryGetValue(det.memoryIndex, out TrackedPhotoSlot slot))
                 {
@@ -1241,10 +1255,10 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
             : cameraSource.Status;
 
         string matchLabel = visibleCount > 0
-            ? $"{visibleCount} tracked"
-            : $"{lastBestInliers} inl";
+            ? $"{visibleCount} tracked ({lastBestInliers}i)"
+            : $"{lastBestInliers}/{lastDebugUnique} s{lastDebugStage}{(lastPoseFailed ? " poseX" : string.Empty)}";
 
-        DiagnosticStatus = $"{backend} · {camLabel} · {RegisteredReferenceCount}r · {matchLabel}";
+        DiagnosticStatus = $"{backend} · {camLabel} · {matchLabel}";
     }
 
     private TrackedPhotoSlot EnsureSlot(int memoryIndex, MemoryLibraryController.MemoryEntry entry, float aspectRatio)
