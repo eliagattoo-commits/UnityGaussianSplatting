@@ -147,6 +147,18 @@ public class MemoryLibraryController : MonoBehaviour
 
     public void SelectMemory(int index)
     {
+        Camera cam = Camera.main;
+        if (cam != null)
+        {
+            Vector3 flatForward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-5f)
+                flatForward = Vector3.forward;
+
+            Quaternion splatRot = Quaternion.LookRotation(flatForward.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, 180f);
+            SelectMemoryInternal(index, true, cam.transform.position, splatRot);
+            return;
+        }
+
         SelectMemoryInternal(index, false, Vector3.zero, Quaternion.identity);
     }
 

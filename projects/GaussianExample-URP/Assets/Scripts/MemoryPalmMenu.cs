@@ -131,6 +131,8 @@ public class MemoryPalmMenu : MonoBehaviour
     private static readonly Color ColTextPrimary = new Color(0.97f, 0.98f, 1f, 1f);
     private static readonly Color ColTextSecondary = new Color(0.75f, 0.78f, 0.84f, 0.85f);
     private static readonly Color ColTextDark = new Color(0.08f, 0.09f, 0.11f, 1f);
+    private static readonly Color ColQuitIdle = new Color(0.85f, 0.22f, 0.22f, 0.30f);
+    private static readonly Color ColQuitHover = new Color(0.95f, 0.26f, 0.26f, 0.58f);
 
     private void Awake()
     {
@@ -247,7 +249,7 @@ public class MemoryPalmMenu : MonoBehaviour
         int visibleRows = Mathf.Max(1, Mathf.Min(memoryCount, perPage));
         bool needsPagination = memoryCount > perPage;
         float memoryListHeight = visibleRows * 46f + (needsPagination ? 38f : 0f);
-        float totalHeight = 352f + memoryListHeight;
+        float totalHeight = 398f + memoryListHeight;
         rootRect.sizeDelta = new Vector2(360f, totalHeight);
 
         // Outer glass container
@@ -292,6 +294,9 @@ public class MemoryPalmMenu : MonoBehaviour
 
         // Quick actions footer
         BuildFooterActions(rootRect);
+
+        // Quit action row
+        BuildQuitRow(rootRect);
 
         // Right-hand ray pointer dot (ignoreLayout prevents VerticalLayoutGroup from stretching it horizontally)
         GameObject cursorGo = CreateUIObject("RayPointerDot", rootRect);
@@ -600,6 +605,43 @@ public class MemoryPalmMenu : MonoBehaviour
             () => transformController?.ResetTransform(),
             null
         );
+    }
+
+    private void BuildQuitRow(RectTransform parent)
+    {
+        GameObject rowObj = new GameObject("QuitRow", typeof(RectTransform));
+        rowObj.transform.SetParent(parent, false);
+        RectTransform rowRect = rowObj.GetComponent<RectTransform>();
+        rowRect.sizeDelta = new Vector2(328f, 34f);
+
+        HorizontalLayoutGroup rowLayout = rowObj.AddComponent<HorizontalLayoutGroup>();
+        rowLayout.childControlWidth = true;
+        rowLayout.childControlHeight = true;
+        rowLayout.childForceExpandWidth = true;
+        rowLayout.childForceExpandHeight = true;
+
+        PokeButton quitBtn = CreatePillButton(
+            "QuitAppBtn",
+            rowRect,
+            "Quit App",
+            0f,
+            34f,
+            ColQuitIdle,
+            ColPillSelected,
+            QuitApplication,
+            null
+        );
+        if (quitBtn != null)
+            quitBtn.hoverColor = ColQuitHover;
+    }
+
+    private static void QuitApplication()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     private void BuildScannerSection(RectTransform parent)

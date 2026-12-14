@@ -53,7 +53,7 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     [SerializeField] private float poseSmoothSpeed = 10f;
     [SerializeField] private float cardHoverBobAmplitude = 0.006f;
     [SerializeField] private float cardHoverBobSpeed = 2.2f;
-    [SerializeField] private float splatSpawnDistanceMeters = 1.25f;
+    [SerializeField] private float splatForwardOffsetMeters = 0f;
 
     [Header("Selection & Feedback")]
     [SerializeField] private float maxRayDistance = 2.8f;
@@ -1187,21 +1187,20 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
         if (libraryController == null)
             return;
 
+        Vector3 flatForward = headCamera != null
+            ? Vector3.ProjectOnPlane(headCamera.transform.forward, Vector3.up)
+            : Vector3.ProjectOnPlane(slot.currentRot * Vector3.forward, Vector3.up);
+
+        if (flatForward.sqrMagnitude < 1e-5f)
+            flatForward = Vector3.forward;
+
+        flatForward.Normalize();
+
         Vector3 spawnPos = headCamera != null
-            ? headCamera.transform.position + headCamera.transform.forward * splatSpawnDistanceMeters
+            ? headCamera.transform.position + flatForward * splatForwardOffsetMeters
             : slot.currentPos;
 
-        Vector3 lookDir = headCamera != null
-            ? Vector3.ProjectOnPlane(headCamera.transform.position - spawnPos, Vector3.up)
-            : -(slot.currentRot * Vector3.forward);
-
-        if (lookDir.sqrMagnitude < 1e-5f && headCamera != null)
-            lookDir = Vector3.ProjectOnPlane(-headCamera.transform.forward, Vector3.up);
-
-        if (lookDir.sqrMagnitude < 1e-5f)
-            lookDir = Vector3.forward;
-
-        Quaternion splatRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, 180f);
+        Quaternion splatRot = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, 0f, 180f);
         libraryController.SelectMemoryAtPose(slot.memoryIndex, spawnPos, splatRot);
     }
 
@@ -1553,8 +1552,13 @@ public class PhotobookPhotoRecognizer : MonoBehaviour
     private static string BuildStreamingAssetsUri(string relativePath)
     {
         string cleanRel = relativePath.Replace('\\', '/').TrimStart('/');
+        string[] segments = cleanRel.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < segments.Length; i++)
+            segments[i] = Uri.EscapeDataString(segments[i]);
+        string escapedRel = string.Join("/", segments);
+
         string basePath = Application.streamingAssetsPath.Replace('\\', '/').TrimEnd('/');
-        string combined = $"{basePath}/{cleanRel}";
+        string combined = string.IsNullOrEmpty(escapedRel) ? basePath : $"{basePath}/{escapedRel}";
         if (combined.StartsWith("jar:", StringComparison.OrdinalIgnoreCase) ||
             combined.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
             combined.StartsWith("file://", StringComparison.OrdinalIgnoreCase))

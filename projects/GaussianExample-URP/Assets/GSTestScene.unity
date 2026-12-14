@@ -928,6 +928,14 @@ MonoBehaviour:
     sourcePath: IMG_5972.ply
     referenceImagePath: 
     physicalWidthMeters: 0.18
+  - displayName: WhatsApp Image 2026 12 11 at 13.21.09
+    sourcePath: WhatsApp Image 2026-12-11 at 13.21.09.ply
+    referenceImagePath: WhatsApp Image 2026-12-11 at 13.21.09.jpeg
+    physicalWidthMeters: 0.18
+  - displayName: WhatsApp Image 2026 12 11 at 13.21.15
+    sourcePath: WhatsApp Image 2026-12-11 at 13.21.15.ply
+    referenceImagePath: WhatsApp Image 2026-12-11 at 13.21.15.jpeg
+    physicalWidthMeters: 0.18
   - displayName: 3 01489
     sourcePath: __3_01489.ply
     referenceImagePath: 
