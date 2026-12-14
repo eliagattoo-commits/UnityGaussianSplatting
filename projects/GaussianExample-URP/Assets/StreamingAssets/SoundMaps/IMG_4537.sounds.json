@@ -1,8 +1,100 @@
 {
   "memory": "IMG_4537.ply",
-  "detector": "manual",
+  "detector": "owlv2+clip (meadow)",
   "coordinateSpace": "splat-local (PLY)",
   "sources": [
+    {
+      "label": "plastic_rustle",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.4,
+      "radius": 0.195,
+      "emitters": [
+        {
+          "x": -0.3876,
+          "y": 0.1538,
+          "z": 1.1943
+        }
+      ],
+      "box": [
+        0.0031,
+        0.4956,
+        0.3323,
+        0.7415
+      ],
+      "score": 0.492,
+      "photoDistance": 1.27,
+      "note": "a plastic bag"
+    },
+    {
+      "label": "cicadas",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.612,
+      "emitters": [
+        {
+          "x": 1.7065,
+          "y": -0.2774,
+          "z": 4.7452
+        }
+      ],
+      "box": [
+        0.71,
+        0.2223,
+        1,
+        0.5016
+      ],
+      "score": 0.43,
+      "photoDistance": 5.34,
+      "note": "dry grass field"
+    },
+    {
+      "label": "plastic_rustle",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.4,
+      "radius": 0.1,
+      "emitters": [
+        {
+          "x": -0.406,
+          "y": -0.191,
+          "z": 1.0719
+        }
+      ],
+      "box": [
+        0.0502,
+        0.2869,
+        0.1788,
+        0.4493
+      ],
+      "score": 0.372,
+      "photoDistance": 1.16,
+      "note": "a plastic bag"
+    },
+    {
+      "label": "birds",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.298,
+      "emitters": [
+        {
+          "x": -0.0159,
+          "y": -0.2196,
+          "z": 1.0999
+        }
+      ],
+      "box": [
+        0,
+        0.0046,
+        0.7941,
+        0.4873
+      ],
+      "score": 0.356,
+      "photoDistance": 1.12,
+      "note": "a forest"
+    },
     {
       "label": "birds",
       "flavor": "",
@@ -11,94 +103,66 @@
       "radius": 3.333,
       "emitters": [
         {
-          "x": -0.6205,
-          "y": -4.411,
-          "z": 7.9008
-        },
-        {
-          "x": 2.3775,
-          "y": -3.8576,
-          "z": 7.7285
+          "x": 2.3459,
+          "y": -3.0875,
+          "z": 7.8104
         }
       ],
       "box": [
-        0.0,
-        0.0,
-        1.0,
-        0.32
+        0.6754,
+        0.1522,
+        0.9844,
+        0.3784
       ],
-      "score": 1.0,
-      "photoDistance": 60.45,
-      "note": "forest canopy: blackbird, chaffinch, woodpecker..."
+      "score": 0.352,
+      "photoDistance": 40.6,
+      "note": "a forest"
     },
     {
-      "label": "cicadas",
+      "label": "birds",
       "flavor": "",
       "kind": "region",
-      "volume": 0.45,
-      "radius": 0.691,
+      "volume": 0.7,
+      "radius": 3.333,
       "emitters": [
         {
-          "x": 1.6367,
-          "y": -0.2976,
-          "z": 4.8098
+          "x": 2.4858,
+          "y": -4.2031,
+          "z": 7.6043
         }
       ],
       "box": [
-        0.65,
-        0.3,
-        1.0,
-        0.58
+        0.6922,
+        0.0067,
+        0.9938,
+        0.2523
       ],
-      "score": 1.0,
-      "photoDistance": 5.4,
-      "note": "dry grass hillside"
+      "score": 0.336,
+      "photoDistance": 62.23,
+      "note": "trees"
     },
     {
-      "label": "plastic_rustle",
+      "label": "footsteps",
       "flavor": "",
       "kind": "point",
-      "volume": 0.4,
-      "radius": 0.204,
+      "volume": 0.6,
+      "radius": 0.448,
       "emitters": [
         {
-          "x": -0.3865,
-          "y": 0.1254,
-          "z": 1.1891
+          "x": 0.1053,
+          "y": 0.3192,
+          "z": 1.3592
         }
       ],
       "box": [
-        0.0,
-        0.45,
-        0.33,
-        0.75
+        0.239,
+        0.4824,
+        0.976,
+        1
       ],
-      "score": 1.0,
-      "photoDistance": 1.26,
-      "note": "bag and bottle in left hand"
-    },
-    {
-      "label": "plastic_rustle",
-      "flavor": "",
-      "kind": "point",
-      "volume": 0.4,
-      "radius": 0.252,
-      "emitters": [
-        {
-          "x": 0.4244,
-          "y": 0.414,
-          "z": 1.4087
-        }
-      ],
-      "box": [
-        0.6,
-        0.56,
-        0.98,
-        0.87
-      ],
-      "score": 1.0,
-      "photoDistance": 1.53,
-      "note": "bag in right hand"
+      "score": 0.301,
+      "photoDistance": 1.4,
+      "note": "people walking on gravel or stone path"
     }
   ]
 }

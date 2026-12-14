@@ -1,6 +1,6 @@
 {
   "memory": "IMG_5972.ply",
-  "detector": "manual",
+  "detector": "owlv2+clip (beach)",
   "coordinateSpace": "splat-local (PLY)",
   "sources": [
     {
@@ -8,46 +8,115 @@
       "flavor": "",
       "kind": "region",
       "volume": 0.9,
-      "radius": 1.431,
+      "radius": 0.375,
       "emitters": [
         {
-          "x": -2.4385,
-          "y": 2.6413,
-          "z": 7.3636
+          "x": -0.2506,
+          "y": 0.7268,
+          "z": 1.9843
         }
       ],
       "box": [
-        0.0,
-        0.7,
-        0.18,
-        0.85
+        0.0035,
+        0.6988,
+        0.6878,
+        0.9684
       ],
-      "score": 1.0,
-      "photoDistance": 24.23,
-      "note": "open sea, gulls"
+      "score": 0.487,
+      "photoDistance": 2.13,
+      "note": "the sea"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 0.414,
+      "emitters": [
+        {
+          "x": -0.256,
+          "y": 0.6285,
+          "z": 1.9991
+        }
+      ],
+      "box": [
+        0.1733,
+        0.5117,
+        0.5788,
+        1
+      ],
+      "score": 0.308,
+      "photoDistance": 2.11,
+      "note": "hikers walking"
+    },
+    {
+      "label": "lake_lapping",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.6,
+      "radius": 0.313,
+      "emitters": [
+        {
+          "x": -0.3133,
+          "y": 0.9333,
+          "z": 1.9494
+        }
+      ],
+      "box": [
+        0.0108,
+        0.8875,
+        0.7502,
+        0.9994
+      ],
+      "score": 0.28,
+      "photoDistance": 2.18,
+      "note": "lake shore"
     },
     {
       "label": "sea_waves",
       "flavor": "",
-      "kind": "point",
-      "volume": 0.6,
-      "radius": 0.615,
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 0.808,
       "emitters": [
         {
-          "x": 0.3415,
-          "y": 2.186,
-          "z": 4.2462
+          "x": -2.1469,
+          "y": 2.7666,
+          "z": 6.4789
         }
       ],
       "box": [
-        0.4,
-        0.86,
-        0.82,
-        1.0
+        0.0022,
+        0.7088,
+        0.2027,
+        0.9647
       ],
-      "score": 1.0,
-      "photoDistance": 4.94,
-      "note": "waves washing over the rocks"
+      "score": 0.241,
+      "photoDistance": 13.74,
+      "note": "the sea"
+    },
+    {
+      "label": "sea_waves",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 0.212,
+      "emitters": [
+        {
+          "x": 0.0107,
+          "y": 0.7721,
+          "z": 2.1691
+        }
+      ],
+      "box": [
+        0.4209,
+        0.7055,
+        0.6735,
+        0.9273
+      ],
+      "score": 0.212,
+      "photoDistance": 2.3,
+      "note": "the sea"
     }
   ]
 }

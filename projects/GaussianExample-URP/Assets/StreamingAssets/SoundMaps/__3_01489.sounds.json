@@ -1,104 +1,224 @@
 {
   "memory": "__3_01489.ply",
-  "detector": "manual",
+  "detector": "owlv2+clip (beach)",
   "coordinateSpace": "splat-local (PLY)",
   "sources": [
     {
-      "label": "sea_waves",
-      "flavor": "rough",
-      "kind": "region",
-      "volume": 1.0,
-      "radius": 3.333,
-      "emitters": [
-        {
-          "x": -1.6548,
-          "y": -0.7806,
-          "z": 9.1236
-        },
-        {
-          "x": 0.8546,
-          "y": -0.8582,
-          "z": 9.2607
-        }
-      ],
-      "box": [
-        0.0,
-        0.4,
-        1.0,
-        0.48
-      ],
-      "score": 1.0,
-      "photoDistance": 105.53,
-      "note": "rough Atlantic surf"
-    },
-    {
-      "label": "wind",
-      "flavor": "coastal",
-      "kind": "region",
-      "volume": 0.45,
-      "radius": 0.598,
-      "emitters": [
-        {
-          "x": 0.9479,
-          "y": 1.5612,
-          "z": 3.9729
-        }
-      ],
-      "box": [
-        0.6,
-        0.5,
-        1.0,
-        0.9
-      ],
-      "score": 1.0,
-      "photoDistance": 4.4,
-      "note": "wind in the dune grass"
-    },
-    {
-      "label": "people_chatter",
-      "flavor": "fr",
+      "label": "power_hum",
+      "flavor": "",
       "kind": "point",
-      "volume": 0.4,
+      "volume": 0.3,
       "radius": 3.333,
       "emitters": [
         {
-          "x": -1.7121,
-          "y": -0.134,
-          "z": 8.3574
+          "x": 1.0299,
+          "y": -0.6305,
+          "z": 8.9526
         }
       ],
       "box": [
-        0.14,
-        0.44,
-        0.36,
-        0.5
+        0.513,
+        0.1869,
+        0.695,
+        0.4698
       ],
-      "score": 1.0,
-      "photoDistance": 33.05,
-      "note": "people on the promenade (French)"
+      "score": 0.444,
+      "photoDistance": 61.88,
+      "note": "power lines or utility poles"
     },
     {
       "label": "power_hum",
       "flavor": "",
       "kind": "point",
       "volume": 0.3,
-      "radius": 2.577,
+      "radius": 1.991,
       "emitters": [
         {
-          "x": 0.6614,
-          "y": -1.9967,
-          "z": 7.7031
+          "x": -1.8928,
+          "y": -0.7256,
+          "z": 8.4958
         }
       ],
       "box": [
-        0.57,
-        0.18,
-        0.65,
-        0.42
+        0.2126,
+        0.3879,
+        0.2271,
+        0.4813
       ],
-      "score": 1.0,
-      "photoDistance": 20.56,
-      "note": "power line pole: hum, crackle, wind whistle in the wires"
+      "score": 0.359,
+      "photoDistance": 41.28,
+      "note": "power lines or utility poles"
+    },
+    {
+      "label": "train",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.607,
+      "emitters": [
+        {
+          "x": -0.1133,
+          "y": 0.9528,
+          "z": 2.6047
+        }
+      ],
+      "box": [
+        0.0059,
+        0.5062,
+        0.7006,
+        0.9946
+      ],
+      "score": 0.344,
+      "photoDistance": 2.78,
+      "note": "a train or railway track"
+    },
+    {
+      "label": "power_hum",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.3,
+      "radius": 2.03,
+      "emitters": [
+        {
+          "x": 1.2134,
+          "y": -0.8517,
+          "z": 8.5158
+        }
+      ],
+      "box": [
+        0.6723,
+        0.3637,
+        0.684,
+        0.4761
+      ],
+      "score": 0.333,
+      "photoDistance": 37.22,
+      "note": "power lines or utility poles"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 0.758,
+      "emitters": [
+        {
+          "x": -0.0431,
+          "y": 0.6486,
+          "z": 2.558
+        }
+      ],
+      "box": [
+        0.3004,
+        0.4499,
+        0.6762,
+        0.9965
+      ],
+      "score": 0.328,
+      "photoDistance": 2.64,
+      "note": "hikers walking"
+    },
+    {
+      "label": "sea_waves",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -1.922,
+          "y": 0.1537,
+          "z": 7.851
+        },
+        {
+          "x": 1.2949,
+          "y": 0.1142,
+          "z": 7.8078
+        }
+      ],
+      "box": [
+        0.0079,
+        0.4093,
+        0.9124,
+        0.5565
+      ],
+      "score": 0.288,
+      "photoDistance": 20.85,
+      "note": "the sea"
+    },
+    {
+      "label": "cicadas",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.394,
+      "emitters": [
+        {
+          "x": 1.0173,
+          "y": 1.5883,
+          "z": 3.5947
+        }
+      ],
+      "box": [
+        0.7092,
+        0.5124,
+        1,
+        1
+      ],
+      "score": 0.265,
+      "photoDistance": 4.06,
+      "note": "tall meadow grass"
+    },
+    {
+      "label": "city_ambience",
+      "flavor": "seaside",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.608,
+      "emitters": [
+        {
+          "x": -2.8224,
+          "y": -0.2374,
+          "z": 7.8526
+        }
+      ],
+      "box": [
+        0.0202,
+        0.453,
+        0.1457,
+        0.4907
+      ],
+      "score": 0.245,
+      "photoDistance": 27.68,
+      "note": "town houses"
+    },
+    {
+      "label": "rain",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.65,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -1.4863,
+          "y": -2.3896,
+          "z": 8.9587
+        },
+        {
+          "x": 1.4193,
+          "y": -2.4943,
+          "z": 8.9978
+        }
+      ],
+      "box": [
+        0.05,
+        0.1,
+        0.95,
+        0.8
+      ],
+      "score": 0.785,
+      "photoDistance": 132.72,
+      "note": "CLIP rainy weather"
     }
   ]
 }

@@ -1,0 +1,122 @@
+{
+  "memory": "WhatsApp Image 2026-12-11 at 13.21.15.ply",
+  "detector": "owlv2+clip (urban)",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "lamp_hum",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.25,
+      "radius": 1.176,
+      "emitters": [
+        {
+          "x": -1.2914,
+          "y": -1.6136,
+          "z": 7.1913
+        }
+      ],
+      "box": [
+        0.2149,
+        0.2876,
+        0.3605,
+        0.3579
+      ],
+      "score": 0.406,
+      "photoDistance": 14.72,
+      "note": "a lamp"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 1.401,
+      "emitters": [
+        {
+          "x": -0.0079,
+          "y": 2.2395,
+          "z": 4.5512
+        }
+      ],
+      "box": [
+        0.0106,
+        0.5373,
+        0.9819,
+        0.998
+      ],
+      "score": 0.356,
+      "photoDistance": 5.37,
+      "note": "people walking on gravel or stone path"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 1.114,
+      "emitters": [
+        {
+          "x": -0.8651,
+          "y": 1.05,
+          "z": 6.376
+        }
+      ],
+      "box": [
+        0.2558,
+        0.5272,
+        0.3723,
+        0.7344
+      ],
+      "score": 0.34,
+      "photoDistance": 9.05,
+      "note": "hikers walking"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 0.881,
+      "emitters": [
+        {
+          "x": 0.9805,
+          "y": 1.4077,
+          "z": 5.7164
+        }
+      ],
+      "box": [
+        0.6816,
+        0.5531,
+        0.8234,
+        0.8026
+      ],
+      "score": 0.334,
+      "photoDistance": 7.26,
+      "note": "hikers walking"
+    },
+    {
+      "label": "church_bells",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.65,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 0.3377,
+          "y": 0.9272,
+          "z": 5.9844
+        }
+      ],
+      "box": [
+        0,
+        0,
+        0.9852,
+        0.9362
+      ],
+      "score": 0.253,
+      "photoDistance": 7.53,
+      "note": "a cathedral or church"
+    }
+  ]
+}

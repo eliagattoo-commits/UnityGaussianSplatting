@@ -1,0 +1,196 @@
+{
+  "memory": "WhatsApp Image 2026-12-11 at 13.21.09.ply",
+  "detector": "owlv2+clip (forest)",
+  "coordinateSpace": "splat-local (PLY)",
+  "sources": [
+    {
+      "label": "water_stream",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.8,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 0.1531,
+          "y": -0.6289,
+          "z": 9.3561
+        }
+      ],
+      "box": [
+        0.345,
+        0.34,
+        0.7397,
+        0.5047
+      ],
+      "score": 0.4,
+      "photoDistance": 119.96,
+      "note": "a river"
+    },
+    {
+      "label": "birds",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.256,
+      "emitters": [
+        {
+          "x": 0.0789,
+          "y": 0.3991,
+          "z": 2.3197
+        }
+      ],
+      "box": [
+        0.3644,
+        0.6008,
+        0.7415,
+        0.7167
+      ],
+      "score": 0.392,
+      "photoDistance": 2.36,
+      "note": "a forest"
+    },
+    {
+      "label": "birds",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.432,
+      "emitters": [
+        {
+          "x": -0.5225,
+          "y": -0.2041,
+          "z": 2.5772
+        },
+        {
+          "x": 0.5418,
+          "y": -0.5185,
+          "z": 2.6385
+        }
+      ],
+      "box": [
+        0,
+        0.0077,
+        0.9988,
+        0.972
+      ],
+      "score": 0.335,
+      "photoDistance": 2.69,
+      "note": "a forest"
+    },
+    {
+      "label": "lake_lapping",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.6,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 0.2828,
+          "y": 0.039,
+          "z": 9.3625
+        }
+      ],
+      "box": [
+        0.3238,
+        0.4456,
+        0.7388,
+        0.5621
+      ],
+      "score": 0.319,
+      "photoDistance": 116.7,
+      "note": "a calm lake or pond"
+    },
+    {
+      "label": "leaves_rustle",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.5,
+      "radius": 0.363,
+      "emitters": [
+        {
+          "x": -0.5579,
+          "y": -0.4111,
+          "z": 2.4996
+        }
+      ],
+      "box": [
+        0,
+        0,
+        0.4654,
+        0.8834
+      ],
+      "score": 0.302,
+      "photoDistance": 2.59,
+      "note": "tree leaves and foliage"
+    },
+    {
+      "label": "city_ambience",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 0.2195,
+          "y": 0.6138,
+          "z": 9.336
+        }
+      ],
+      "box": [
+        0.341,
+        0.5132,
+        0.731,
+        0.5999
+      ],
+      "score": 0.257,
+      "photoDistance": 114.49,
+      "note": "city buildings"
+    },
+    {
+      "label": "birds",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.565,
+      "emitters": [
+        {
+          "x": 0.1208,
+          "y": 1.657,
+          "z": 8.6238
+        }
+      ],
+      "box": [
+        0.5001,
+        0.6172,
+        0.5618,
+        0.7119
+      ],
+      "score": 0.25,
+      "photoDistance": 43.76,
+      "note": "trees"
+    },
+    {
+      "label": "lake_lapping",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.6,
+      "radius": 1.538,
+      "emitters": [
+        {
+          "x": 0.2788,
+          "y": 2.6535,
+          "z": 6.6894
+        }
+      ],
+      "box": [
+        0.3492,
+        0.7567,
+        0.7452,
+        0.9516
+      ],
+      "score": 0.217,
+      "photoDistance": 12.56,
+      "note": "a calm lake or pond"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "memory": "IMG_4657.ply",
-  "detector": "manual",
+  "detector": "owlv2+clip (urban)",
   "coordinateSpace": "splat-local (PLY)",
   "sources": [
     {
@@ -8,51 +8,46 @@
       "flavor": "",
       "kind": "point",
       "volume": 0.8,
-      "radius": 0.341,
+      "radius": 0.293,
       "emitters": [
         {
-          "x": 0.698,
-          "y": -0.4551,
-          "z": 2.7609
+          "x": 0.6918,
+          "y": -0.4914,
+          "z": 2.7517
         }
       ],
       "box": [
-        0.66,
-        0.24,
-        0.88,
-        0.46
+        0.6754,
+        0.2586,
+        0.8639,
+        0.4369
       ],
-      "score": 1.0,
+      "score": 0.529,
       "photoDistance": 2.88,
-      "note": "Barbary macaque on the railing"
+      "note": "a monkey"
     },
     {
-      "label": "sea_waves",
-      "flavor": "harbour",
+      "label": "train",
+      "flavor": "",
       "kind": "region",
-      "volume": 0.5,
-      "radius": 3.333,
+      "volume": 0.7,
+      "radius": 0.351,
       "emitters": [
         {
-          "x": -2.8684,
-          "y": -0.5251,
-          "z": 8.7169
-        },
-        {
-          "x": 1.5687,
-          "y": -0.5063,
-          "z": 9.0365
+          "x": 0.8175,
+          "y": 1.1622,
+          "z": 2.4642
         }
       ],
       "box": [
-        0.0,
-        0.39,
-        1.0,
-        0.5
+        0.6948,
+        0.7028,
+        1,
+        0.9935
       ],
-      "score": 1.0,
-      "photoDistance": 80.45,
-      "note": "bay far below: ship horns, gulls"
+      "score": 0.319,
+      "photoDistance": 2.84,
+      "note": "a train or railway track"
     },
     {
       "label": "city_ambience",
@@ -62,71 +57,237 @@
       "radius": 3.333,
       "emitters": [
         {
-          "x": -3.395,
-          "y": 0.5806,
-          "z": 8.4965
+          "x": -3.3679,
+          "y": 0.3532,
+          "z": 8.5299
         }
       ],
       "box": [
-        0.0,
-        0.48,
-        0.2,
-        0.66
+        0.0092,
+        0.5052,
+        0.2067,
+        0.5717
       ],
-      "score": 1.0,
-      "photoDistance": 77.48,
-      "note": "town below: scooters, bells, dogs, swifts"
+      "score": 0.31,
+      "photoDistance": 78.81,
+      "note": "city buildings"
     },
     {
-      "label": "wind",
-      "flavor": "coastal",
+      "label": "birds",
+      "flavor": "",
       "kind": "region",
-      "volume": 0.35,
+      "volume": 0.7,
+      "radius": 0.388,
+      "emitters": [
+        {
+          "x": 1.3329,
+          "y": 0.9714,
+          "z": 3.3724
+        }
+      ],
+      "box": [
+        0.7262,
+        0.6313,
+        0.9882,
+        0.7276
+      ],
+      "score": 0.288,
+      "photoDistance": 3.75,
+      "note": "a forest"
+    },
+    {
+      "label": "fountain",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.7,
+      "radius": 0.193,
+      "emitters": [
+        {
+          "x": -0.1396,
+          "y": -0.2831,
+          "z": 1.0413
+        }
+      ],
+      "box": [
+        0.2203,
+        0.0822,
+        0.5313,
+        0.4352
+      ],
+      "score": 0.264,
+      "photoDistance": 1.09,
+      "note": "a water fountain"
+    },
+    {
+      "label": "city_ambience",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
       "radius": 3.333,
       "emitters": [
         {
-          "x": -2.0084,
-          "y": -3.9005,
-          "z": 7.9399
-        },
-        {
-          "x": 2.0334,
-          "y": -3.6834,
-          "z": 8.0338
+          "x": 0.3577,
+          "y": 0.1829,
+          "z": 9.1878
         }
       ],
       "box": [
-        0.0,
-        0.0,
-        1.0,
-        0.3
+        0.4384,
+        0.491,
+        0.6435,
+        0.546
       ],
-      "score": 1.0,
-      "photoDistance": 65.56,
-      "note": "wind at the top of the rock"
+      "score": 0.263,
+      "photoDistance": 81.63,
+      "note": "city buildings"
     },
     {
-      "label": "people_chatter",
-      "flavor": "en",
-      "kind": "point",
-      "volume": 0.35,
-      "radius": 0.486,
+      "label": "city_ambience",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 0.2,
       "emitters": [
         {
-          "x": 1.1458,
-          "y": 1.0747,
-          "z": 3.156
+          "x": 0.1373,
+          "y": 0.2198,
+          "z": 1.1916
         }
       ],
       "box": [
-        0.72,
-        0.62,
-        1.0,
-        0.8
+        0.4469,
+        0.5421,
+        0.6847,
+        0.6661
       ],
-      "score": 1.0,
-      "photoDistance": 3.53,
-      "note": "tourists at the viewpoint"
+      "score": 0.257,
+      "photoDistance": 1.22,
+      "note": "city buildings"
+    },
+    {
+      "label": "harbor_boats",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.65,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": 3.1158,
+          "y": 1.2456,
+          "z": 8.4992
+        }
+      ],
+      "box": [
+        0.7559,
+        0.5513,
+        0.9977,
+        0.6655
+      ],
+      "score": 0.24,
+      "photoDistance": 73.41,
+      "note": "boats in a harbor or marina"
+    },
+    {
+      "label": "sea_waves",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -3.3097,
+          "y": -0.5675,
+          "z": 8.5621
+        }
+      ],
+      "box": [
+        0.0041,
+        0.3771,
+        0.2261,
+        0.5099
+      ],
+      "score": 0.233,
+      "photoDistance": 81.71,
+      "note": "the sea"
+    },
+    {
+      "label": "birds",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 0.718,
+      "emitters": [
+        {
+          "x": 3.3775,
+          "y": 1.8185,
+          "z": 7.9622
+        }
+      ],
+      "box": [
+        0.9016,
+        0.6466,
+        0.9446,
+        0.7029
+      ],
+      "score": 0.222,
+      "photoDistance": 46.94,
+      "note": "trees"
+    },
+    {
+      "label": "sea_waves",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -2.8065,
+          "y": -3.0559,
+          "z": 8.1189
+        },
+        {
+          "x": 0.8374,
+          "y": -3.3358,
+          "z": 8.3974
+        }
+      ],
+      "box": [
+        0.0058,
+        0,
+        0.8069,
+        0.4912
+      ],
+      "score": 0.22,
+      "photoDistance": 68.47,
+      "note": "the sea"
+    },
+    {
+      "label": "sea_waves",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.9,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -3.2439,
+          "y": -0.5084,
+          "z": 8.5893
+        },
+        {
+          "x": 0.6508,
+          "y": -0.3897,
+          "z": 9.1803
+        }
+      ],
+      "box": [
+        0.0063,
+        0.3743,
+        0.741,
+        0.5314
+      ],
+      "score": 0.205,
+      "photoDistance": 82.73,
+      "note": "the sea"
     }
   ]
 }

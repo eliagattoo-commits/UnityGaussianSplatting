@@ -1,6 +1,6 @@
 {
   "memory": "24A_02281.ply",
-  "detector": "manual",
+  "detector": "owlv2+clip (alpine)",
   "coordinateSpace": "splat-local (PLY)",
   "sources": [
     {
@@ -8,23 +8,69 @@
       "flavor": "",
       "kind": "region",
       "volume": 0.8,
-      "radius": 1.741,
+      "radius": 1.534,
       "emitters": [
         {
-          "x": 1.9174,
-          "y": 2.0165,
-          "z": 5.8837
+          "x": 1.6009,
+          "y": 2.0693,
+          "z": 5.5159
         }
       ],
       "box": [
-        0.6,
-        0.79,
-        1.0,
-        0.98
+        0.5714,
+        0.804,
+        1,
+        0.9958
       ],
-      "score": 1.0,
-      "photoDistance": 9.01,
-      "note": "mountain lake / stream bottom right"
+      "score": 0.612,
+      "photoDistance": 7.65,
+      "note": "a river"
+    },
+    {
+      "label": "footsteps",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.6,
+      "radius": 0.82,
+      "emitters": [
+        {
+          "x": -2.344,
+          "y": 0.4938,
+          "z": 6.7623
+        }
+      ],
+      "box": [
+        0.1926,
+        0.5179,
+        0.2295,
+        0.6542
+      ],
+      "score": 0.526,
+      "photoDistance": 12.37,
+      "note": "hikers walking"
+    },
+    {
+      "label": "bird",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.7,
+      "radius": 0.193,
+      "emitters": [
+        {
+          "x": 3.2461,
+          "y": 1.8289,
+          "z": 6.2928
+        }
+      ],
+      "box": [
+        0.9165,
+        0.8536,
+        0.9406,
+        0.8694
+      ],
+      "score": 0.488,
+      "photoDistance": 13.35,
+      "note": "a bird"
     },
     {
       "label": "wind",
@@ -34,99 +80,252 @@
       "radius": 3.333,
       "emitters": [
         {
-          "x": -2.8953,
-          "y": -1.2401,
-          "z": 8.8181
-        },
-        {
-          "x": 0.1869,
-          "y": -1.2198,
-          "z": 9.3075
-        },
-        {
-          "x": 3.3171,
-          "y": -1.2355,
-          "z": 8.6744
+          "x": -2.4022,
+          "y": -1.2896,
+          "z": 8.9694
         }
       ],
       "box": [
-        0.0,
-        0.18,
-        1.0,
-        0.45
+        0.0023,
+        0.1701,
+        0.496,
+        0.4965
       ],
-      "score": 1.0,
-      "photoDistance": 117.23,
-      "note": "wind over the mountain ridge"
-    },
-    {
-      "label": "birds",
-      "flavor": "alpine",
-      "kind": "region",
-      "volume": 0.5,
-      "radius": 1.045,
-      "emitters": [
-        {
-          "x": -2.4125,
-          "y": 1.1007,
-          "z": 5.8943
-        }
-      ],
-      "box": [
-        0.05,
-        0.62,
-        0.55,
-        0.8
-      ],
-      "score": 1.0,
-      "photoDistance": 8.84,
-      "note": "alpine choughs and ravens over the rocks"
+      "score": 0.475,
+      "photoDistance": 118.88,
+      "note": "mountains"
     },
     {
       "label": "footsteps",
       "flavor": "",
       "kind": "point",
       "volume": 0.6,
-      "radius": 0.99,
+      "radius": 0.615,
       "emitters": [
         {
-          "x": -2.2604,
-          "y": 0.6207,
-          "z": 6.8109
+          "x": -2.1036,
+          "y": 0.636,
+          "z": 6.862
         }
       ],
       "box": [
-        0.18,
-        0.5,
-        0.27,
-        0.66
+        0.2303,
+        0.5575,
+        0.2595,
+        0.6608
       ],
-      "score": 1.0,
-      "photoDistance": 12.57,
-      "note": "the two hikers on the gravel path"
+      "score": 0.456,
+      "photoDistance": 12.58,
+      "note": "hikers walking"
     },
     {
-      "label": "people_chatter",
-      "flavor": "it",
-      "kind": "point",
-      "volume": 0.35,
-      "radius": 0.99,
+      "label": "wind",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 3.333,
       "emitters": [
         {
-          "x": -2.2604,
-          "y": 0.6207,
-          "z": 6.8109
+          "x": 2.289,
+          "y": -1.9614,
+          "z": 8.9575
         }
       ],
       "box": [
-        0.18,
-        0.5,
-        0.27,
-        0.66
+        0.5079,
+        0.1195,
+        0.9983,
+        0.5973
       ],
-      "score": 1.0,
-      "photoDistance": 12.57,
-      "note": "hikers talking (Italian)"
+      "score": 0.395,
+      "photoDistance": 144.57,
+      "note": "mountains"
+    },
+    {
+      "label": "bird",
+      "flavor": "",
+      "kind": "point",
+      "volume": 0.7,
+      "radius": 0.298,
+      "emitters": [
+        {
+          "x": 3.5282,
+          "y": 1.7546,
+          "z": 6.4652
+        }
+      ],
+      "box": [
+        0.9419,
+        0.8334,
+        0.9687,
+        0.8445
+      ],
+      "score": 0.372,
+      "photoDistance": 15.53,
+      "note": "a bird"
+    },
+    {
+      "label": "lake_lapping",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.6,
+      "radius": 2.971,
+      "emitters": [
+        {
+          "x": 2.2531,
+          "y": 1.7543,
+          "z": 6.9833
+        }
+      ],
+      "box": [
+        0.5777,
+        0.7622,
+        0.9962,
+        0.8382
+      ],
+      "score": 0.273,
+      "photoDistance": 15.28,
+      "note": "lake shore"
+    },
+    {
+      "label": "thunder",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.75,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -0.7294,
+          "y": -2.5765,
+          "z": 9.0678
+        },
+        {
+          "x": 2.6682,
+          "y": -2.5725,
+          "z": 8.7185
+        }
+      ],
+      "box": [
+        0.2397,
+        0.0068,
+        1,
+        0.291
+      ],
+      "score": 0.268,
+      "photoDistance": 150.01,
+      "note": "dark storm thunderclouds"
+    },
+    {
+      "label": "wind",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 1.426,
+      "emitters": [
+        {
+          "x": -2.6373,
+          "y": 0.9949,
+          "z": 5.9739
+        }
+      ],
+      "box": [
+        0.0028,
+        0.3567,
+        0.3666,
+        0.7923
+      ],
+      "score": 0.252,
+      "photoDistance": 9.4,
+      "note": "mountain ridge"
+    },
+    {
+      "label": "birds",
+      "flavor": "alpine",
+      "kind": "region",
+      "volume": 0.7,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -2.5646,
+          "y": -1.9279,
+          "z": 8.8677
+        },
+        {
+          "x": 0.7372,
+          "y": -2.0872,
+          "z": 9.1736
+        }
+      ],
+      "box": [
+        0.003,
+        0,
+        0.7864,
+        0.8588
+      ],
+      "score": 0.209,
+      "photoDistance": 137.91,
+      "note": "a forest"
+    },
+    {
+      "label": "crickets_night",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.45,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -1.0331,
+          "y": 0.6017,
+          "z": 8.121
+        },
+        {
+          "x": 1.6285,
+          "y": 1.1031,
+          "z": 8.0114
+        }
+      ],
+      "box": [
+        0.1,
+        0.4,
+        0.9,
+        0.85
+      ],
+      "score": 0.811,
+      "photoDistance": 24.95,
+      "note": "CLIP night ambience"
+    },
+    {
+      "label": "rain",
+      "flavor": "",
+      "kind": "region",
+      "volume": 0.65,
+      "radius": 3.333,
+      "emitters": [
+        {
+          "x": -2.6065,
+          "y": -1.5747,
+          "z": 8.8937
+        },
+        {
+          "x": 0.0653,
+          "y": -1.6092,
+          "z": 9.2854
+        },
+        {
+          "x": 2.8179,
+          "y": -1.613,
+          "z": 8.8319
+        }
+      ],
+      "box": [
+        0.05,
+        0.1,
+        0.95,
+        0.8
+      ],
+      "score": 0.73,
+      "photoDistance": 129.67,
+      "note": "CLIP rainy weather"
     }
   ]
 }

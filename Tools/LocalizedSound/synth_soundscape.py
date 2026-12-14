@@ -13,7 +13,7 @@ voices (apt install espeak-ng mbrola mbrola-it3 mbrola-it4 mbrola-us1 ...).
   python3 Tools/LocalizedSound/synth_soundscape.py <Assets/Resources/LocalizedSounds>
 Writes .ogg (Vorbis) + Unity .meta files (beds stream, shots stay in memory).
 """
-import os, sys, subprocess, tempfile, uuid, hashlib
+import os, sys, shutil, subprocess, tempfile, uuid, hashlib
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
@@ -375,6 +375,8 @@ PHRASES = {
 }
 VOICES = {"es": ["mb-es1", "mb-es2"], "fr": ["mb-fr1", "mb-fr4"], "it": ["mb-it3", "mb-it4"], "en": ["mb-us1", "mb-us2", "mb-us3", "mb-en1"]}
 def tts(text, voice, speed=None, pitch=None):
+    if shutil.which("espeak-ng") is None:
+        raise RuntimeError("espeak-ng not found; install espeak-ng + mbrola to regenerate people_chatter")
     speed = speed or int(rng.uniform(150, 195)); pitch = pitch if pitch is not None else int(rng.uniform(25, 75))
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f: path = f.name
     subprocess.run(["espeak-ng", "-v", voice, "-s", str(speed), "-p", str(pitch), "-g", str(int(rng.uniform(0, 4))), "-w", path, text],
@@ -556,6 +558,269 @@ def fire_bed(length):
 def room_tone(length):
     T = length + 3; return loopify(peak(lp(brown(T), 200), 0.3) + peak(bp(pink(T), 200, 1200), 0.05), length)
 
+# ---------------------------------------------------------------- 15 NEW CATEGORIES
+def rain_bed(length, heavy=False):
+    T = length + 3
+    steady = peak(bp(pink(T), 450, 9500), 0.55) * smooth_rand(T, 0.35, 0.85, 1.0)
+    roof = peak(lp(brown(T), 350), 0.28 if heavy else 0.16)
+    drops = np.zeros(N(T))
+    rate = 75 if heavy else 40
+    for at in np.cumsum(rng.exponential(1 / rate, int(T * rate * 1.4))):
+        if at > T - 0.05: break
+        d = rng.uniform(0.012, 0.035)
+        ev = bp(white(d), 1400, 6500) * env(d, 0.001, shape=8) + 0.35 * bubble(rng.uniform(700, 2200), d)
+        place(drops, ev, at, rng.uniform(0.08, 0.45) ** 2)
+    return loopify(steady + roof + peak(drops, 0.45), length)
+
+def rain_drip():
+    d = rng.uniform(1.0, 2.2); y = np.zeros(N(d))
+    for at in np.cumsum(rng.exponential(0.28, 12)):
+        if at > d - 0.1: break
+        place(y, plop(), at, rng.uniform(0.4, 1.0))
+    return reverb(y, 0.7, 0.2)
+
+def thunder_rumble(close=False):
+    d = rng.uniform(4.5, 8.0); t = np.linspace(0, 1, N(d))
+    bursts = np.zeros(N(d))
+    for _ in range(rng.integers(2, 5)):
+        c = rng.uniform(0.08, 0.45); w = rng.uniform(0.04, 0.12)
+        bursts += np.exp(-((t - c) / w) ** 2) * rng.uniform(0.4, 1.0)
+    crack = hp(white(d), 900) * np.exp(-((t - 0.08) / 0.02) ** 2) * (0.7 if close else 0.12)
+    sub = lp(brown(d), 160 if close else 105) * (bursts + 0.35 * np.exp(-t * 2.5))
+    mid = bp(pink(d), 120, 600 if close else 360) * bursts * 0.45
+    return reverb(fade(peak(sub, 0.9) + mid + crack, 0.03, 0.8), 2.8, 0.45, damp=1200)
+
+def waterfall_bed(length):
+    T = length + 3
+    roar = peak(lp(brown(T), 320), 0.7) + peak(bp(pink(T), 220, 3800), 0.55)
+    spray = peak(hp(white(T), 3000) * smooth_rand(T, 0.8, 0.7, 1.0), 0.25)
+    return loopify(roar + spray, length)
+
+def waterfall_surge():
+    d = rng.uniform(2.0, 4.0); t = np.linspace(0, 1, N(d))
+    swell = np.sin(np.pi * t) ** 1.6
+    y = peak(bp(pink(d), 200, 5000), 0.7) * swell + peak(lp(brown(d), 280), 0.4) * swell
+    for at in rng.uniform(0.2, d - 0.3, 18):
+        place(y, bubble(rng.uniform(400, 1800), 0.03), at, 0.25)
+    return reverb(y, 1.0, 0.25)
+
+def lake_bed(length):
+    T = length + 3; out = np.zeros(N(T)); at = -1.0
+    while at < T:
+        d = rng.uniform(2.5, 4.5); t = np.linspace(0, 1, N(d))
+        swell = np.sin(np.pi * t) ** 2.2
+        lap = peak(lp(pink(d), 1200), 0.6) * swell + peak(bp(white(d), 1200, 4500), 0.2) * (swell ** 2)
+        place(out, lap, at, rng.uniform(0.45, 0.9)); at += rng.uniform(1.8, 3.6)
+    return loopify(out + peak(lp(brown(T), 150), 0.2), length)
+
+def lake_wavelet():
+    d = rng.uniform(1.2, 2.4); t = np.linspace(0, 1, N(d))
+    y = peak(bp(pink(d), 250, 2600), 0.7) * (np.sin(np.pi * t) ** 2.5)
+    for at in rng.uniform(0.2, d - 0.2, 6):
+        place(y, bubble(rng.uniform(400, 1200), 0.025), at, 0.35)
+    return reverb(y, 0.5, 0.18)
+
+def fountain_bed(length):
+    T = length + 3
+    jet = peak(bp(white(T), 700, 7500) * smooth_rand(T, 1.6, 0.7, 1.0), 0.55)
+    basin = np.zeros(N(T))
+    for at in np.cumsum(rng.exponential(1 / 55, int(T * 75))):
+        if at > T - 0.04: break
+        place(basin, bubble(rng.uniform(900, 3800), rng.uniform(0.008, 0.025)), at, rng.uniform(0.15, 0.7))
+    return loopify(reverb(jet + peak(basin, 0.5), 0.7, 0.22)[:N(T)], length)
+
+def fountain_splash():
+    d = rng.uniform(0.8, 1.8); y = bp(white(d), 900, 8000) * hann(d) * 0.45
+    for at in rng.uniform(0.05, d - 0.1, 14):
+        place(y, bubble(rng.uniform(800, 3400), 0.02), at, rng.uniform(0.2, 0.8))
+    return reverb(y, 0.6, 0.22)
+
+def leaves_bed(length):
+    T = length + 3; mod = smooth_rand(T, 0.45, 0.15, 1.0) ** 1.8
+    rustle = peak(bp(white(T), 1800, 8500), 0.65) * mod + peak(bp(pink(T), 350, 1400), 0.25) * smooth_rand(T, 0.25, 0.4, 1.0)
+    return loopify(rustle, length)
+
+def leaves_swish():
+    d = rng.uniform(1.4, 3.0); e = smooth_rand(d, 4.0, 0.1, 1.0) ** 2 * hann(d)
+    return peak(bp(white(d), 1600, 9000), 0.8) * e + peak(bp(pink(d), 300, 1100), 0.2) * hann(d)
+
+def crickets_night_bed(length):
+    T = length + 3; t = t_axis(T); out = np.zeros(N(T))
+    for f0 in (4150, 4480, 4820):
+        pulse_rate = rng.uniform(2.2, 3.4)
+        trill = (np.sin(2 * np.pi * pulse_rate * t + rng.random() * 6) > 0.25).astype(float)
+        sub = (0.5 + 0.5 * np.sin(2 * np.pi * 38 * t)) ** 2
+        tone = np.sin(2 * np.pi * f0 * t) + 0.25 * np.sin(2 * np.pi * f0 * 2 * t)
+        out += tone * trill * sub * smooth_rand(T, 0.18, 0.35, 1.0) * 0.28
+    night_air = peak(lp(brown(T), 220), 0.18)
+    return loopify(out + night_air, length)
+
+def cricket_chirp():
+    p = []
+    f0 = rng.uniform(4100, 4900)
+    for _ in range(rng.integers(3, 6)):
+        for _ in range(4):
+            d = 0.025; t = t_axis(d)
+            p.append(np.sin(2 * np.pi * f0 * t) * hann(d))
+            p.append(gap(0.015))
+        p.append(gap(rng.uniform(0.18, 0.42)))
+    return reverb(seq(p), 0.9, 0.22)
+
+def night_owl():
+    f0 = rng.uniform(360, 440)
+    p = [tone_note(0.35, f0, f0 * 0.97, harm=(1, .15), attack=0.25), gap(0.35),
+         tone_note(0.55, f0 * 0.95, f0 * 0.88, harm=(1, .15), attack=0.25)]
+    return reverb(distance(seq(p), 50), 2.2, 0.45, damp=1800)
+
+def formant_murmur_bed(length, open_air=False):
+    T = length + 3; out = np.zeros(N(T))
+    for k in range(10 if open_air else 8):
+        f_base = rng.uniform(115, 255); at = rng.uniform(0, 2.0)
+        track = np.zeros(N(T))
+        while at < T - 0.5:
+            sylls = rng.integers(3, 8); seg = []
+            for _ in range(sylls):
+                d = rng.uniform(0.09, 0.19)
+                f = sweep(d, f_base * rng.uniform(0.95, 1.1), f_base * rng.uniform(0.85, 1.08), "lin")
+                F = (rng.uniform(420, 780), rng.uniform(1100, 2000), rng.uniform(2300, 3000))
+                seg.append(peak(formants(glottal(f, 0.55, 0.2), F, 1.5), 1.0) * env(d, 0.015, release=0.04))
+                seg.append(gap(rng.uniform(0.02, 0.06)))
+            ev = seq(seg); place(track, ev, at, rng.uniform(0.5, 1.0))
+            at += len(ev) / SR + rng.uniform(0.4, 2.5)
+        out += distance(track, rng.uniform(4, 18))
+    room_hum = peak(lp(brown(T), 240), 0.22) if not open_air else peak(bp(pink(T), 200, 1200), 0.16)
+    y = reverb(out, 0.45 if open_air else 0.9, 0.22 if open_air else 0.35, damp=4200)[:N(T)] + room_hum
+    return loopify(y, length)
+
+def cup_clink():
+    p = []
+    for _ in range(rng.integers(1, 3)):
+        f = rng.uniform(2600, 4200); d = 0.28; t = t_axis(d)
+        hit = (np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 1.52 * t) + 0.25 * np.sin(2 * np.pi * f * 2.31 * t))
+        p += [hit * np.exp(-t * 24) + bp(white(d), 3500, 8500) * np.exp(-t * 160) * 0.4, gap(rng.uniform(0.08, 0.22))]
+    return reverb(seq(p), 0.6, 0.25)
+
+def espresso_steam():
+    d = rng.uniform(1.4, 2.8); e = hann(d) ** 0.7
+    return reverb(bp(white(d), 2200, 10000) * e + bp(pink(d), 400, 1400) * e * 0.3, 0.5, 0.2)
+
+def spoon_stir():
+    d = rng.uniform(0.9, 1.6); y = np.zeros(N(d)); f = rng.uniform(3000, 4400)
+    for at in np.arange(0.05, d - 0.1, rng.uniform(0.12, 0.18)):
+        t = t_axis(0.09); hit = (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 1.6 * t)) * np.exp(-t * 36)
+        place(y, hit, at, rng.uniform(0.4, 1.0))
+    return reverb(y, 0.5, 0.2)
+
+def child_play_burst():
+    p = []; f0 = rng.uniform(310, 430)
+    for i in range(rng.integers(3, 7)):
+        d = rng.uniform(0.09, 0.18)
+        f = sweep(d, f0 * rng.uniform(1.0, 1.2), f0 * rng.uniform(0.85, 1.15), "lin")
+        v = formants(glottal(f, 0.55, 0.2), (900, 1650, 2900), 1.5) * env(d, 0.012, release=0.04)
+        p += [peak(v, 1.0), gap(rng.uniform(0.05, 0.14))]
+    return reverb(distance(seq(p), rng.uniform(10, 28)), 0.9, 0.25)
+
+def children_bed(length):
+    T = length + 3; out = np.zeros(N(T)); at = 0.2
+    while at < T - 1.5:
+        ev = child_play_burst() if rng.random() < 0.65 else laugh(True)
+        place(out, ev, at, rng.uniform(0.5, 1.0)); at += rng.uniform(1.2, 3.2)
+    park = peak(bp(pink(T), 250, 1600), 0.12)
+    return loopify(out + park, length)
+
+def church_chime():
+    tolls = rng.integers(3, 6); f_base = rng.uniform(320, 520)
+    notes = [f_base, f_base * 1.122, f_base * 1.25, f_base * 1.5]
+    tot = tolls * 1.4 + 5.0; y = np.zeros(N(tot))
+    partials = [(0.5, 0.9, 3.5), (1.0, 0.85, 2.4), (1.19, 0.5, 1.9), (1.5, 0.4, 1.5), (2.0, 0.6, 1.2)]
+    for i in range(tolls):
+        f0 = notes[i % len(notes)]; bell = np.zeros(N(5.0))
+        for r, a, dec in partials:
+            bell += a * osc(np.full(N(5.0), f0 * r)) * np.exp(-t_axis(5.0) / dec)
+        place(y, bell, i * 1.35)
+    return reverb(distance(y, 240), 2.6, 0.45, damp=2600)
+
+def church_bells_bed(length):
+    T = length + 3; out = np.zeros(N(T)); at = rng.uniform(2, 6)
+    while at < T - 8:
+        place(out, church_bell() if rng.random() < 0.5 else church_chime(), at, rng.uniform(0.6, 1.0))
+        at += rng.uniform(10, 18)
+    return loopify(out + peak(lp(brown(T), 180), 0.08), length)
+
+def train_clack(d):
+    y = np.zeros(N(d)); step = rng.uniform(0.45, 0.72); at = 0.0
+    while at < d - 0.15:
+        for dt, g in ((0.0, 1.0), (0.11, 0.75)):
+            hit = bp(white(0.035), 180, 2200) * env(0.035, 0.002, shape=8)
+            place(y, hit, at + dt, g)
+        at += step
+    return y
+
+def train_pass():
+    d = rng.uniform(6.0, 9.0)
+    def src(fs, dd):
+        rumble = peak(lp(brown(dd), 240), 0.7) + peak(osc(42.0 * fs, (1, .6, .4, .2)), 0.45) + peak(bp(pink(dd), 300, 2400), 0.35)
+        return rumble + train_clack(dd) * 0.45
+    return doppler_pass(src, d, rng.uniform(15, 24), rng.uniform(8, 18))
+
+def train_horn():
+    d = rng.uniform(1.2, 2.0); f1, f2 = rng.uniform(280, 320), rng.uniform(350, 405)
+    y = (osc(np.full(N(d), f1), (1, .7, .4, .2)) + osc(np.full(N(d), f2), (1, .7, .4, .2))) * env(d, 0.08, release=0.35)
+    return reverb(distance(lp(y, 1800), 220), 2.4, 0.45, damp=1600)
+
+def train_bed(length):
+    T = length + 3; rail = peak(lp(brown(T), 200), 0.45) + train_clack(T) * 0.35
+    return loopify(reverb(rail, 0.9, 0.2)[:N(T)], length)
+
+def boat_diesel():
+    d = rng.uniform(3.5, 6.0); t = t_axis(d); f = rng.uniform(11, 16)
+    chug = (0.5 + 0.5 * np.sin(2 * np.pi * f * t)) ** 3
+    return distance(lp(pink(d) * chug + osc(np.full(N(d), 46.0), (1, .6, .4)) * 0.35, 550) * hann(d), 35)
+
+def hull_creak():
+    d = rng.uniform(0.9, 1.8); f = sweep(d, rng.uniform(140, 220), rng.uniform(110, 170))
+    stick = (0.5 + 0.5 * np.sin(2 * np.pi * rng.uniform(18, 32) * t_axis(d))) ** 2
+    return reverb(bp(glottal(f, 0.4, 0.3) * stick, 180, 1400) * hann(d), 0.6, 0.25)
+
+def buoy_bell():
+    f0 = rng.uniform(480, 650); p = []
+    for _ in range(rng.integers(2, 4)):
+        t = t_axis(2.2)
+        hit = (np.sin(2 * np.pi * f0 * t) + 0.6 * np.sin(2 * np.pi * f0 * 1.48 * t) + 0.3 * np.sin(2 * np.pi * f0 * 2.1 * t)) * np.exp(-t * 2.0)
+        p += [hit, gap(rng.uniform(0.4, 0.9))]
+    return reverb(distance(seq(p), 90), 1.8, 0.35, damp=2000)
+
+def cat_meow():
+    p = []
+    for _ in range(rng.integers(1, 3)):
+        d = rng.uniform(0.45, 0.8); t = np.linspace(0, 1, N(d))
+        f0 = rng.uniform(420, 620) * (0.85 + 0.35 * np.sin(np.pi * t) - 0.15 * t)
+        F = (rng.uniform(750, 1100), rng.uniform(1700, 2400), rng.uniform(2800, 3500))
+        p += [formants(glottal(f0, 0.55, 0.15), F, 1.4) * env(d, 0.06, release=0.14), gap(rng.uniform(0.25, 0.6))]
+    return reverb(seq(p), 0.4, 0.15)
+
+def cat_purr():
+    d = rng.uniform(2.0, 3.2); t = t_axis(d)
+    f = np.full(N(d), rng.uniform(24, 28))
+    return lp(glottal(f, 0.5, 0.35), 420) * (0.65 + 0.35 * np.sin(2 * np.pi * 0.45 * t)) * hann(d)
+
+def clock_tick():
+    d = rng.uniform(3.5, 6.0); y = np.zeros(N(d)); at = 0.0; odd = False
+    while at < d - 0.1:
+        f = 2400 if odd else 3100
+        t = t_axis(0.025)
+        hit = (np.sin(2 * np.pi * f * t) * np.exp(-t * 180) + bp(white(0.025), 1800, 6000) * np.exp(-t * 220))
+        place(y, hit, at, 0.9 if odd else 1.0); odd = not odd; at += 0.5
+    return reverb(y, 0.45, 0.2)
+
+def clock_bed(length):
+    T = length + 3; y = np.zeros(N(T)); at = 0.0; odd = False
+    while at < T:
+        f = 2350 if odd else 3050; t = t_axis(0.025)
+        hit = (np.sin(2 * np.pi * f * t) * np.exp(-t * 190) + bp(white(0.025), 1800, 6000) * np.exp(-t * 230))
+        place(y, hit, at, 0.85 if odd else 1.0); odd = not odd; at += 0.5
+    return loopify(reverb(y + peak(lp(brown(T), 180), 0.08), 0.4, 0.18)[:N(T)], length)
+
 # ---------------------------------------------------------------- MANIFEST
 # category -> {group: [(name, generator, count)]}; beds get length; levels in dB RMS
 def beds(fn, n, lengths=(75, 90)):
@@ -611,11 +876,68 @@ MANIFEST = {
                   "shots": [("crackle", corona_crackle, 4), ("wire_whistle", wire_whistle, 3)]},
     "fire": {"beds": beds(fire_bed, 2), "shots": [("pop", lambda: seq([fire_pop(), gap(0.05)]), 6)]},
     "room": {"beds": beds(room_tone, 1, (60, 60)), "shots": [("tick", filament_tick, 2)]},
+    "rain": {
+        "beds": beds(lambda L: rain_bed(L, False), 2, (45, 55)) + [("bed_3", lambda: rain_bed(float(rng.uniform(45, 55)), True), 1)],
+        "shots": [("drip", rain_drip, 5), ("plop", plop, 3)],
+    },
+    "thunder": {"shots": [("distant", lambda: thunder_rumble(False), 4), ("close", lambda: thunder_rumble(True), 2)]},
+    "waterfall": {
+        "beds": beds(waterfall_bed, 2, (45, 55)),
+        "shots": [("surge", waterfall_surge, 4), ("splash", fish_splash, 3)],
+    },
+    "lake_lapping": {
+        "beds": beds(lake_bed, 2, (45, 55)),
+        "shots": [("wavelet", lake_wavelet, 5), ("plop", plop, 3)],
+    },
+    "fountain": {
+        "beds": beds(fountain_bed, 2, (45, 55)),
+        "shots": [("splash", fountain_splash, 4), ("trickle", trickle_burst, 3)],
+    },
+    "leaves_rustle": {
+        "beds": beds(leaves_bed, 2, (45, 55)),
+        "shots": [("swish", leaves_swish, 5), ("grass", grass_rustle, 3)],
+    },
+    "crickets_night": {
+        "beds": beds(crickets_night_bed, 2, (45, 55)),
+        "shots": [("chirp", cricket_chirp, 5), ("owl", night_owl, 2)],
+    },
+    "cafe_restaurant": {
+        "beds": beds(lambda L: formant_murmur_bed(L, False), 2, (45, 55)),
+        "shots": [("cup_clink", cup_clink, 4), ("spoon_stir", spoon_stir, 3), ("steam", espresso_steam, 3), ("laugh", laugh, 3)],
+    },
+    "market_crowd": {
+        "beds": beds(lambda L: formant_murmur_bed(L, True), 2, (45, 55)),
+        "shots": [("laugh", laugh, 3), ("rustle", crinkle, 4), ("steps", lambda: footsteps_pass(1), 3)],
+    },
+    "children_playing": {
+        "beds": beds(children_bed, 2, (45, 55)),
+        "shots": [("play", child_play_burst, 5), ("laugh", lambda: laugh(True), 3)],
+    },
+    "church_bells": {
+        "beds": beds(church_bells_bed, 1, (45, 55)),
+        "shots": [("toll", church_bell, 3), ("chime", church_chime, 3)],
+    },
+    "train": {
+        "beds": beds(train_bed, 1, (45, 55)),
+        "shots": [("pass", train_pass, 3), ("horn", train_horn, 3)],
+    },
+    "harbor_boats": {
+        "beds": beds(harbour_bed, 2, (45, 55)),
+        "shots": [("diesel", boat_diesel, 3), ("creak", hull_creak, 4), ("buoy", buoy_bell, 2), ("horn", boat_horn, 2)],
+    },
+    "cat": {"shots": [("meow", cat_meow, 5), ("purr", cat_purr, 3)]},
+    "kitchen_clock": {
+        "beds": beds(clock_bed, 1, (45, 55)),
+        "shots": [("tick", clock_tick, 4)],
+    },
 }
 # loudness targets (dB RMS) for beds / shots
 LEVEL = {"bed": -24.0, "shot": -20.0}
 CAT_TRIM = {"sea_waves": 4, "water_stream": 2, "wind": 0, "birds": -1, "people_chatter": -1, "city_ambience": -2, "traffic": 0,
-            "cicadas": -5, "plastic_rustle": -6, "lamp_hum": -10, "power_hum": -7, "fire": 1, "monkey": 0, "dog": 0, "footsteps": -4, "room": -14}
+            "cicadas": -5, "plastic_rustle": -6, "lamp_hum": -10, "power_hum": -7, "fire": 1, "monkey": 0, "dog": 0, "footsteps": -4, "room": -14,
+            "rain": 1, "thunder": 2, "waterfall": 2, "lake_lapping": 0, "fountain": 0, "leaves_rustle": -3, "crickets_night": -4,
+            "cafe_restaurant": -2, "market_crowd": -1, "children_playing": -2, "church_bells": 0, "train": 1, "harbor_boats": 0,
+            "cat": -1, "kitchen_clock": -8}
 
 META = """fileFormatVersion: 2
 guid: {guid}
@@ -653,11 +975,21 @@ DefaultImporter:
 def stable_guid(path):
     return hashlib.md5(("localized-sound/" + path).encode()).hexdigest()
 
+def _get_ffmpeg():
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as ex:
+        raise RuntimeError("Neither system ffmpeg nor imageio_ffmpeg is available") from ex
+
 def write_ogg(x, path):
     x = np.clip(x, -0.98, 0.98)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f: tmp = f.name
     wavfile.write(tmp, SR, (x * 32767).astype(np.int16))
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", "5", path], check=True)
+    subprocess.run([_get_ffmpeg(), "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", "3", path], check=True)
     os.unlink(tmp)
 
 def main(out_root, only=None):
