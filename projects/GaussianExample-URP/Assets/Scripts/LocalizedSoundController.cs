@@ -145,6 +145,43 @@ public class LocalizedSoundController : MonoBehaviour
     private Coroutine loadRoutine;
     private float currentWeight, switchFade = 1f;
     private Transform listener;
+    private bool muted;
+    private float muteFade = 1f;
+
+    private const string PrefMaster = "LocalizedSound.MasterVolume";
+    private const string PrefMuted = "LocalizedSound.Muted";
+    private const string PrefDensity = "LocalizedSound.DetailDensity";
+    private const string PrefBed = "LocalizedSound.BedLevel";
+
+    // ------------------------------------------------------------- public settings (palm menu)
+
+    /// <summary>Overall volume of the localized memory sounds (0..1).</summary>
+    public float MasterVolume
+    {
+        get => masterVolume;
+        set { masterVolume = Mathf.Clamp01(value); PlayerPrefs.SetFloat(PrefMaster, masterVolume); }
+    }
+
+    /// <summary>Silences all localized memory sounds (smoothly faded).</summary>
+    public bool Muted
+    {
+        get => muted;
+        set { muted = value; PlayerPrefs.SetInt(PrefMuted, muted ? 1 : 0); }
+    }
+
+    /// <summary>How often one-off details (birdsong, voices, gulls...) happen. 1 = default.</summary>
+    public float DetailDensity
+    {
+        get => detailDensity;
+        set { detailDensity = Mathf.Clamp(value, 0f, 3f); PlayerPrefs.SetFloat(PrefDensity, detailDensity); }
+    }
+
+    /// <summary>Level of the continuous background ambience loops. 1 = default.</summary>
+    public float BedLevel
+    {
+        get => bedLevel;
+        set { bedLevel = Mathf.Clamp(value, 0f, 2f); PlayerPrefs.SetFloat(PrefBed, bedLevel); }
+    }
 
     // ---------------------------------------------------------------------
 
@@ -154,6 +191,12 @@ public class LocalizedSoundController : MonoBehaviour
         if (opacityController == null) opacityController = GetComponent<MemoryOpacityController>();
         container = new GameObject("LocalizedSounds").transform;
         container.SetParent(transform, false);
+
+        masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefMaster, masterVolume));
+        muted = PlayerPrefs.GetInt(PrefMuted, 0) == 1;
+        muteFade = muted ? 0f : 1f;
+        detailDensity = Mathf.Clamp(PlayerPrefs.GetFloat(PrefDensity, detailDensity), 0f, 3f);
+        bedLevel = Mathf.Clamp(PlayerPrefs.GetFloat(PrefBed, bedLevel), 0f, 2f);
     }
 
     private void OnDisable() { foreach (var v in AllVoices()) if (v.source != null) v.source.Pause(); }
@@ -182,7 +225,8 @@ public class LocalizedSoundController : MonoBehaviour
             ? 0f
             : (opacityController != null ? Mathf.Clamp01(opacityController.EffectiveVisibility) : 1f);
         currentWeight = Mathf.Lerp(currentWeight, target, 1f - Mathf.Exp(-fadeSpeed * Time.deltaTime));
-        float w = currentWeight * switchFade;
+        muteFade = Mathf.MoveTowards(muteFade, muted ? 0f : 1f, Time.deltaTime * 4f);
+        float w = currentWeight * switchFade * muteFade;
 
         if (listener == null)
         {

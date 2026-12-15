@@ -285,9 +285,13 @@ namespace GaussianSplatting.Runtime
             for (int i = 0; i < batches; ++i)
             {
                 var result = m_Results[i];
-                if (result.invalidSplat != 0) throw new InvalidDataException($"Invalid or unrepresentable values at splat {result.invalidSplat - 1}");
-                m_Min = math.min(m_Min, result.min);
-                m_Max = math.max(m_Max, result.max);
+                if (result.invalidCount > 0)
+                    UnityEngine.Debug.LogWarning($"[GaussianSplat] Neutralized {result.invalidCount} splat(s) with invalid or unrepresentable values (first at splat {result.invalidSplat - 1}).");
+                if (result.invalidCount < GaussianSplatPrepareDataJob.kBatchSize)
+                {
+                    m_Min = math.min(m_Min, result.min);
+                    m_Max = math.max(m_Max, result.max);
+                }
             }
             m_Start += m_BatchLength;
             if (m_Start < m_Data.count) { StartConversion(); return; }

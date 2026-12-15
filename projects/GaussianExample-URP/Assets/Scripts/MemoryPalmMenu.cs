@@ -22,6 +22,7 @@ public class MemoryPalmMenu : MonoBehaviour
     [SerializeField] private MemoryOpacityController opacityController;
     [SerializeField] private MemoryMaterialisationController materialisationController;
     [SerializeField] private PhotobookPhotoRecognizer photobookRecognizer;
+    [SerializeField] private LocalizedSoundController soundController;
     [SerializeField] private Transform xrOrigin;
 
     [Header("Palm Placement & Visibility")]
@@ -91,6 +92,8 @@ public class MemoryPalmMenu : MonoBehaviour
     private TextMeshProUGUI pageIndicatorLabel;
     private PokeButton scannerActionButton;
     private TextMeshProUGUI scannerStatusLabel;
+    private PokeButton soundToggleButton;
+    private TextMeshProUGUI volumeValueLabel;
     private int currentPage;
 
     private Sprite roundedPanelSprite;
@@ -192,6 +195,7 @@ public class MemoryPalmMenu : MonoBehaviour
         UpdatePalmPlacement(usingEditorPreview);
         UpdateRaySelection(usingEditorPreview);
         UpdateScannerSection();
+        UpdateAudioSection();
         UpdateButtonVisuals();
     }
 
@@ -214,6 +218,9 @@ public class MemoryPalmMenu : MonoBehaviour
 
         if (photobookRecognizer == null)
             photobookRecognizer = FindFirstObjectByType<PhotobookPhotoRecognizer>(FindObjectsInactive.Include);
+
+        if (soundController == null)
+            soundController = FindFirstObjectByType<LocalizedSoundController>(FindObjectsInactive.Include);
 
         if (xrOrigin == null)
         {
@@ -249,7 +256,7 @@ public class MemoryPalmMenu : MonoBehaviour
         int visibleRows = Mathf.Max(1, Mathf.Min(memoryCount, perPage));
         bool needsPagination = memoryCount > perPage;
         float memoryListHeight = visibleRows * 46f + (needsPagination ? 38f : 0f);
-        float totalHeight = 398f + memoryListHeight;
+        float totalHeight = 398f + memoryListHeight + (soundController != null ? 140f : 0f);
         rootRect.sizeDelta = new Vector2(360f, totalHeight);
 
         // Outer glass container
@@ -291,6 +298,13 @@ public class MemoryPalmMenu : MonoBehaviour
         // Photo scanner section
         BuildSectionLabel(rootRect, "PHOTO SCANNER");
         BuildScannerSection(rootRect);
+
+        // Audio settings section
+        if (soundController != null)
+        {
+            BuildSectionLabel(rootRect, "AUDIO");
+            BuildAudioSection(rootRect);
+        }
 
         // Quick actions footer
         BuildFooterActions(rootRect);
@@ -642,6 +656,110 @@ public class MemoryPalmMenu : MonoBehaviour
 #else
         Application.Quit();
 #endif
+    }
+
+    private void BuildAudioSection(RectTransform parent)
+    {
+        // Row 1: Sound on/off + volume stepper
+        GameObject row = CreateUIObject("AudioVolumeRow", parent);
+        RectTransform rowRect = row.GetComponent<RectTransform>();
+        rowRect.sizeDelta = new Vector2(0f, 38f);
+
+        HorizontalLayoutGroup h = row.AddComponent<HorizontalLayoutGroup>();
+        h.spacing = 8f;
+        h.childControlWidth = true;
+        h.childControlHeight = true;
+        h.childForceExpandWidth = false;
+        h.childForceExpandHeight = true;
+
+        soundToggleButton = CreatePillButton(
+            "SoundToggleBtn",
+            rowRect,
+            "Sound: ON",
+            118f,
+            36f,
+            ColPillIdle,
+            ColAccentBlue,
+            () => { if (soundController != null) soundController.Muted = !soundController.Muted; },
+            () => soundController != null && !soundController.Muted
+        );
+        soundToggleButton.selectedTextColor = ColTextPrimary;
+
+        CreatePillButton("VolumeDownBtn", rowRect, "-", 48f, 36f, ColPillIdle, ColPillHover,
+            () => StepVolume(-0.1f), null);
+
+        GameObject valueGo = CreateUIObject("VolumeValue", rowRect);
+        LayoutElement valueLe = valueGo.AddComponent<LayoutElement>();
+        valueLe.flexibleWidth = 1f;
+        volumeValueLabel = valueGo.AddComponent<TextMeshProUGUI>();
+        volumeValueLabel.text = "Volume 90%";
+        volumeValueLabel.fontSize = 13f;
+        volumeValueLabel.fontWeight = FontWeight.SemiBold;
+        volumeValueLabel.color = ColTextPrimary;
+        volumeValueLabel.alignment = TextAlignmentOptions.Center;
+
+        CreatePillButton("VolumeUpBtn", rowRect, "+", 48f, 36f, ColPillIdle, ColPillHover,
+            () => StepVolume(0.1f), null);
+
+        // Row 2: Soundscape liveliness (how often details like birds, voices, gulls happen)
+        GameObject track = CreateUIObject("AudioDetailSegment", parent);
+        RectTransform trackRect = track.GetComponent<RectTransform>();
+        trackRect.sizeDelta = new Vector2(0f, 44f);
+
+        Image trackImg = track.AddComponent<Image>();
+        trackImg.sprite = roundedPillSprite;
+        trackImg.type = Image.Type.Sliced;
+        trackImg.color = ColTrackBg;
+
+        HorizontalLayoutGroup seg = track.AddComponent<HorizontalLayoutGroup>();
+        seg.padding = new RectOffset(4, 4, 4, 4);
+        seg.spacing = 4f;
+        seg.childControlWidth = true;
+        seg.childControlHeight = true;
+        seg.childForceExpandWidth = true;
+        seg.childForceExpandHeight = true;
+
+        CreateSegmentButton("AudioCalmBtn", trackRect, "Calm",
+            () => SetSoundscapePreset(0.4f, 0.8f),
+            () => soundController != null && soundController.DetailDensity < 0.7f);
+        CreateSegmentButton("AudioNaturalBtn", trackRect, "Natural",
+            () => SetSoundscapePreset(1f, 1f),
+            () => soundController != null && soundController.DetailDensity >= 0.7f && soundController.DetailDensity < 1.4f);
+        CreateSegmentButton("AudioLivelyBtn", trackRect, "Lively",
+            () => SetSoundscapePreset(1.8f, 1.15f),
+            () => soundController != null && soundController.DetailDensity >= 1.4f);
+    }
+
+    private void StepVolume(float delta)
+    {
+        if (soundController == null)
+            return;
+        soundController.MasterVolume = Mathf.Round((soundController.MasterVolume + delta) * 10f) / 10f;
+        if (delta > 0f && soundController.Muted)
+            soundController.Muted = false;
+    }
+
+    private void SetSoundscapePreset(float density, float bedLevel)
+    {
+        if (soundController == null)
+            return;
+        soundController.DetailDensity = density;
+        soundController.BedLevel = bedLevel;
+    }
+
+    private void UpdateAudioSection()
+    {
+        if (soundController == null)
+            return;
+
+        if (soundToggleButton != null)
+            soundToggleButton.label.text = soundController.Muted ? "Sound: OFF" : "Sound: ON";
+
+        if (volumeValueLabel != null)
+        {
+            int pct = Mathf.RoundToInt(soundController.MasterVolume * 100f);
+            volumeValueLabel.text = soundController.Muted ? $"Muted ({pct}%)" : $"Volume {pct}%";
+        }
     }
 
     private void BuildScannerSection(RectTransform parent)

@@ -1023,6 +1023,7 @@ MonoBehaviour:
   opacityController: {fileID: 0}
   materialisationController: {fileID: 0}
   photobookRecognizer: {fileID: 0}
+  soundController: {fileID: 0}
   xrOrigin: {fileID: 0}
   palmOffset: {x: 0, y: 0.095, z: 0.03}
   panelScale: 0.00055

@@ -13,7 +13,9 @@ namespace GaussianSplatting.Runtime
     unsafe struct GaussianSplatPrepareDataJob : IJobParallelFor
     {
         public const int kBatchSize = 1024;
-        public struct BatchResult { public float3 min, max; public int invalidSplat; }
+        // invalidSplat: first invalid splat index + 1 (0 = none); invalidCount: number of splats
+        // that were neutralized (written as invisible) instead of aborting the whole load.
+        public struct BatchResult { public float3 min, max; public int invalidSplat; public int invalidCount; }
 
         struct InputSplatData
         {
@@ -68,8 +70,27 @@ namespace GaussianSplatting.Runtime
                 }
                 if (!valid)
                 {
-                    result.invalidSplat = index + 1;
-                    break;
+                    // Neutralize the broken splat (invisible, degenerate) instead of failing the
+                    // whole file. ML-Sharp exports occasionally contain a handful of such values.
+                    if (result.invalidSplat == 0)
+                        result.invalidSplat = index + 1;
+                    result.invalidCount++;
+                    float3 safePos = math.all(math.isfinite(splat.position)) ? splat.position : float3.zero;
+                    positions[index * 3 + 0] = math.asuint(safePos.x);
+                    positions[index * 3 + 1] = math.asuint(safePos.y);
+                    positions[index * 3 + 2] = math.asuint(safePos.z);
+                    geometry[index * 3 + 0] = GaussianUtils.EncodeSpzSmallest3Rotation(new float4(0, 0, 0, 1));
+                    geometry[index * 3 + 1] = Half2(1e-6f, 1e-6f);
+                    geometry[index * 3 + 2] = Half2(1e-6f, 0f);
+                    colors[index] = GaussianUtils.PackColorRGB10E2(float3.zero);
+                    if (shCoefficients > 0)
+                    {
+                        int badSize = GaussianUtils.GetSHDataSize(shCoefficients);
+                        byte* badDst = (byte*)this.sh.GetUnsafePtr() + index * badSize;
+                        for (int c = 0; c < badSize; ++c)
+                            badDst[c] = 0;
+                    }
+                    continue;
                 }
                 result.min = math.min(result.min, splat.position);
                 result.max = math.max(result.max, splat.position);
@@ -115,7 +136,8 @@ namespace GaussianSplatting.Runtime
             splat.color = GaussianUtils.SH0ToColor(new float3(PlyFloat(row, 10), PlyFloat(row, 11), PlyFloat(row, 12)));
             // opacity is logit encoded
             float logit = PlyFloat(row, 13);
-            splat.opacity = math.isfinite(logit) ? GaussianUtils.Sigmoid(logit) : float.NaN;
+            // +inf/-inf logits are valid limits (fully opaque / fully transparent); only NaN is invalid.
+            splat.opacity = math.isnan(logit) ? float.NaN : GaussianUtils.Sigmoid(math.clamp(logit, -80f, 80f));
             for (int c = 0; c < shCoefficients; ++c)
                 coefficients[c] = new float3(PlyFloat(row, 14 + c), PlyFloat(row, 14 + c + shCoefficients), PlyFloat(row, 14 + c + shCoefficients * 2));
             return splat;
